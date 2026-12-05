@@ -17,6 +17,7 @@ import {
   Send,
 } from 'lucide-react';
 import { BrandLogo, useBrand } from '../context/BrandContext';
+import { apiUrl } from '../lib/api';
 import { ExamQuestion, ExamSummary, School, SchoolClass, SubmissionAnswer } from '../types/oem';
 import { getDraftOffline, removeDraftOffline, saveDraftOffline } from '../utils/offlineDb';
 
@@ -162,8 +163,11 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
 
   // Load catalog overview
   useEffect(() => {
-    fetch('/api/public/overview')
-      .then((r) => (r.ok ? r.json() : null))
+    fetch(apiUrl('/api/public/overview'))
+      .then(async (r) => {
+        const ct = r.headers.get('content-type') || '';
+        return r.ok && ct.includes('application/json') ? r.json() : null;
+      })
       .then((data) => {
         if (data) {
           setCatalogExams(data.exams || []);
@@ -182,7 +186,7 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
     setReceipt(null);
     setSession(null);
 
-    fetch(`/api/public/exams/${encodeURIComponent(initialShareCode)}`)
+    fetch(apiUrl(`/api/public/exams/${encodeURIComponent(initialShareCode)}`))
       .then(async (r) => {
         const ct = r.headers.get('content-type') || '';
         if (!ct.includes('application/json')) {
@@ -220,7 +224,9 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
     setResultError(null);
     setResultDetail(null);
     try {
-      const resp = await fetch(`/api/public/results/${encodeURIComponent(code.trim().toUpperCase())}`);
+      const resp = await fetch(
+        apiUrl(`/api/public/results/${encodeURIComponent(code.trim().toUpperCase())}`)
+      );
       const ct = resp.headers.get('content-type') || '';
       if (!ct.includes('application/json')) {
         throw new Error('Service de consultation indisponible depuis un aperçu statique.');
@@ -276,8 +282,8 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
 
       try {
         const endpoint = forceSubmit
-          ? `/api/public/submissions/${encodeURIComponent(session.trackingCode)}/submit`
-          : `/api/public/submissions/${encodeURIComponent(session.trackingCode)}/autosave`;
+          ? apiUrl(`/api/public/submissions/${encodeURIComponent(session.trackingCode)}/submit`)
+          : apiUrl(`/api/public/submissions/${encodeURIComponent(session.trackingCode)}/autosave`);
 
         const resp = await fetch(endpoint, {
           method: forceSubmit ? 'POST' : 'PUT',
@@ -385,7 +391,9 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
 
     setStartingExam(true);
     try {
-      const resp = await fetch(`/api/public/exams/${encodeURIComponent(examData.exam.shareCode)}/start`, {
+      const resp = await fetch(
+        apiUrl(`/api/public/exams/${encodeURIComponent(examData.exam.shareCode)}/start`),
+        {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -475,7 +483,7 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
         reader.onerror = reject;
         reader.readAsDataURL(file);
       });
-      const resp = await fetch('/api/public/media/upload', {
+      const resp = await fetch(apiUrl('/api/public/media/upload'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1123,7 +1131,7 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
                             {q.imageAssetId && (
                               <div className="rounded-xl overflow-hidden border border-[#E5E0F0] bg-[#FAF9FC] max-w-xl">
                                 <img
-                                  src={`/api/media/${q.imageAssetId}`}
+                                  src={apiUrl(`/api/media/${q.imageAssetId}`)}
                                   alt={`Illustration question ${qNumber}`}
                                   referrerPolicy="no-referrer"
                                   className="max-h-72 w-auto object-contain mx-auto"
@@ -1256,7 +1264,7 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
                                 {currentAns.photoAssetId && (
                                   <div className="rounded-xl border border-[#E5E0F0] p-2 bg-[#FAF9FC] max-w-sm">
                                     <img
-                                      src={`/api/media/${currentAns.photoAssetId}`}
+                                      src={apiUrl(`/api/media/${currentAns.photoAssetId}`)}
                                       alt="Photographie de la feuille élève"
                                       referrerPolicy="no-referrer"
                                       className="max-h-56 rounded-lg object-contain mx-auto"

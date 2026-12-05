@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo, useBrand } from '../context/BrandContext';
 import { useAuth } from '../context/AuthContext';
+import { apiUrl } from '../lib/api';
 import {
   AuthUser,
   BrandSettings,
@@ -1018,7 +1019,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                             >
                               {assetId ? (
                                 <img
-                                  src={`/api/media/${assetId}`}
+                                  src={apiUrl(`/api/media/${assetId}`)}
                                   alt={slot.label}
                                   className="max-h-16 max-w-full object-contain"
                                 />

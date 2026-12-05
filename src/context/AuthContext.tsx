@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
+import { apiUrl } from '../lib/api';
 import { AuthUser } from '../types/oem';
 
 interface RegisterParams {
@@ -55,6 +56,39 @@ async function safeReadJson(resp: Response): Promise<any> {
   return resp.json().catch(() => null);
 }
 
+function formatFirebaseAuthError(err: any): string {
+  const code = typeof err?.code === 'string' ? err.code : '';
+  const message = typeof err?.message === 'string' ? err.message : '';
+  if (code === 'auth/unauthorized-domain' || message.includes('auth/unauthorized-domain')) {
+    const host =
+      typeof window !== 'undefined' && window.location?.hostname
+        ? window.location.hostname
+        : 'ce domaine';
+    return `Connexion Google bloquée : le domaine « ${host} » n’est pas encore autorisé dans Firebase Console (projet zesty-vehicle-4zp7b → Authentication → Paramètres → Domaines autorisés). Ajoutez « ${host} » dans Firebase ou connectez-vous avec votre email et mot de passe.`;
+  }
+  if (code === 'auth/popup-closed-by-user' || message.includes('auth/popup-closed-by-user')) {
+    return 'La fenêtre de connexion Google a été fermée avant la confirmation.';
+  }
+  if (code === 'auth/popup-blocked' || message.includes('auth/popup-blocked')) {
+    return 'La fenêtre Google a été bloquée par votre navigateur. Autorisez les fenêtres contextuelles ou utilisez votre email.';
+  }
+  if (code === 'auth/network-request-failed' || message.includes('auth/network-request-failed')) {
+    return 'Erreur réseau lors de la communication avec Firebase. Vérifiez votre connexion Internet.';
+  }
+  if (message === 'Failed to fetch') {
+    return 'Le serveur API et la base de données ne sont pas joignables depuis cet environnement.';
+  }
+  return message || 'Connexion Google interrompue.';
+}
+
+function formatApiFailure(err: any, fallback: string): string {
+  const message = typeof err?.message === 'string' ? err.message : '';
+  if (message === 'Failed to fetch') {
+    return 'Le serveur API et la base de données PostgreSQL ne sont pas joignables depuis cet environnement (vérifiez VITE_API_BASE_URL ou utilisez l’URL complète du serveur).';
+  }
+  return message || fallback;
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -73,7 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await cred.user.getIdToken();
-      const resp = await fetch('/api/auth/session', {
+      const resp = await fetch(apiUrl('/api/auth/session'), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${idToken}`,
@@ -84,14 +118,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!resp.ok || !data?.user) {
         throw new Error(
           data?.error ||
-            'Le serveur API n’est pas joignable depuis cet aperçu statique. Démarrez le serveur Node/Express pour la connexion.'
+            'Le serveur API et la base de données ne sont pas joignables depuis cet hébergement statique. Utilisez l’URL complète de l’application ou configurez VITE_API_BASE_URL.'
         );
       }
       setToken(idToken);
       setUser(data.user);
       return data.user as AuthUser;
     } catch (err: any) {
-      setAuthError(err?.message || 'Connexion Google interrompue.');
+      setAuthError(formatFirebaseAuthError(err));
       return null;
     } finally {
       setAuthenticating(false);
@@ -102,7 +136,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthenticating(true);
     setAuthError(null);
     try {
-      const resp = await fetch('/api/auth/login', {
+      const resp = await fetch(apiUrl('/api/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -111,14 +145,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!resp.ok || !data?.user || !data?.token) {
         throw new Error(
           data?.error ||
-            'Service de connexion indisponible dans un aperçu statique sans serveur.'
+            'Service de connexion indisponible : aucun serveur API connecté (VITE_API_BASE_URL requis sur GitHub Pages).'
         );
       }
       setToken(data.token);
       setUser(data.user);
       return data.user as AuthUser;
     } catch (err: any) {
-      setAuthError(err?.message || 'Identifiants incorrects.');
+      setAuthError(formatApiFailure(err, 'Identifiants incorrects.'));
       return null;
     } finally {
       setAuthenticating(false);
@@ -129,7 +163,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthenticating(true);
     setAuthError(null);
     try {
-      const resp = await fetch('/api/auth/register', {
+      const resp = await fetch(apiUrl('/api/auth/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
@@ -138,14 +172,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!resp.ok || !data?.user || !data?.token) {
         throw new Error(
           data?.error ||
-            'Création de compte impossible sans le serveur API actif.'
+            'Création de compte impossible : aucun serveur API et base de données connectés.'
         );
       }
       setToken(data.token);
       setUser(data.user);
       return data.user as AuthUser;
     } catch (err: any) {
-      setAuthError(err?.message || 'Impossible de créer le compte.');
+      setAuthError(formatApiFailure(err, 'Impossible de créer le compte.'));
       return null;
     } finally {
       setAuthenticating(false);
@@ -156,7 +190,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthenticating(true);
     setAuthError(null);
     try {
-      const resp = await fetch('/api/admin/login', {
+      const resp = await fetch(apiUrl('/api/admin/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -165,14 +199,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!resp.ok || !data?.user || !data?.token) {
         throw new Error(
           data?.error ||
-            'Console administrative inaccessible depuis cet aperçu statique.'
+            'Console administrative inaccessible : aucun serveur API connecté.'
         );
       }
       setToken(data.token);
       setUser(data.user);
       return data.user as AuthUser;
     } catch (err: any) {
-      setAuthError(err?.message || 'Connexion administrateur refusée.');
+      setAuthError(formatApiFailure(err, 'Connexion administrateur refusée.'));
       return null;
     } finally {
       setAuthenticating(false);
@@ -183,7 +217,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthenticating(true);
     setAuthError(null);
     try {
-      const resp = await fetch('/api/admin/bootstrap', {
+      const resp = await fetch(apiUrl('/api/admin/bootstrap'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
@@ -192,14 +226,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!resp.ok || !data?.user || !data?.token) {
         throw new Error(
           data?.error ||
-            'Initialisation administrateur impossible sans le serveur API actif.'
+            'Initialisation administrateur impossible sans serveur API connecté.'
         );
       }
       setToken(data.token);
       setUser(data.user);
       return data.user as AuthUser;
     } catch (err: any) {
-      setAuthError(err?.message || 'Impossible d’initialiser le compte administrateur.');
+      setAuthError(formatApiFailure(err, 'Impossible d’initialiser le compte administrateur.'));
       return null;
     } finally {
       setAuthenticating(false);
@@ -225,7 +259,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (token) {
         headers.set('Authorization', `Bearer ${token}`);
       }
-      return fetch(input, { ...init, headers });
+      const target = typeof input === 'string' ? apiUrl(input) : input;
+      return fetch(target, { ...init, headers });
     },
     [token]
   );

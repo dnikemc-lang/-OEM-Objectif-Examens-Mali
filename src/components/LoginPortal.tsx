@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Shield, UserCheck } from 'lucide-react';
 import { BrandLogo } from '../context/BrandContext';
 import { useAuth } from '../context/AuthContext';
+import { apiUrl } from '../lib/api';
 import { School } from '../types/oem';
 
 interface LoginPortalProps {
@@ -26,6 +27,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
 
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [schools, setSchools] = useState<School[]>([]);
+  const [apiUnavailable, setApiUnavailable] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   // Login form
@@ -44,16 +46,24 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
   }, [initialMode]);
 
   useEffect(() => {
-    fetch('/api/public/overview')
+    fetch(apiUrl('/api/public/overview'))
       .then(async (r) => {
         const ct = r.headers.get('content-type') || '';
-        if (!r.ok || !ct.includes('application/json')) return null;
+        if (!r.ok || !ct.includes('application/json')) {
+          setApiUnavailable(true);
+          return null;
+        }
         return r.json();
       })
       .then((data) => {
-        if (data?.schools) setSchools(data.schools);
+        if (data?.schools) {
+          setSchools(data.schools);
+          setApiUnavailable(false);
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        setApiUnavailable(true);
+      });
   }, []);
 
   const switchMode = (next: 'login' | 'register') => {
@@ -205,6 +215,12 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                     Créer un compte
                   </button>
                 </div>
+
+                {apiUnavailable && (
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                    <strong>Aperçu statique sans serveur :</strong> GitHub Pages seul ne peut pas exécuter la base de données PostgreSQL. Ouvrez l&apos;URL complète de l&apos;application ou configurez <code className="font-mono bg-amber-100 px-1 rounded">VITE_API_BASE_URL</code> pour enregistrer vos comptes et examens.
+                  </div>
+                )}
 
                 {displayError && (
                   <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">

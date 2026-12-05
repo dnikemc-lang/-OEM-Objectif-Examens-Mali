@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo, useBrand } from '../context/BrandContext';
 import { useAuth } from '../context/AuthContext';
+import { apiUrl } from '../lib/api';
 import { ExamQuestion, ExamSummary, School, SchoolClass, Subject, SubmissionRecord } from '../types/oem';
 import { parseQuestionsFromWordPaste, QuestionType } from '../utils/examLogic';
 import {
@@ -977,7 +978,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }
                     </label>
                     {q.imageAssetId && (
                       <img
-                        src={`/api/media/${q.imageAssetId}`}
+                        src={apiUrl(`/api/media/${q.imageAssetId}`)}
                         alt="Aperçu question"
                         className="h-14 rounded border border-[#E5E0F0] object-contain"
                       />
@@ -1423,7 +1424,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }
                         <div>
                           <p className="text-[#5C5470] mb-1">Photographie remise par l’élève :</p>
                           <img
-                            src={`/api/media/${ans.photoAssetId}`}
+                            src={apiUrl(`/api/media/${ans.photoAssetId}`)}
                             alt="Feuille de l'élève"
                             className="max-h-64 rounded border border-[#E5E0F0] object-contain"
                           />

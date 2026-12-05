@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { HelpCircle, X } from 'lucide-react';
 import { BrandLogo, useBrand } from '../context/BrandContext';
 import { useAuth } from '../context/AuthContext';
+import { apiUrl } from '../lib/api';
 import { PWAInstallButton } from './pwa/PWAInstallButton';
 
 interface LandingPageProps {
@@ -29,7 +30,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
   });
 
   useEffect(() => {
-    fetch('/api/public/overview')
+    fetch(apiUrl('/api/public/overview'))
       .then(async (r) => {
         const ct = r.headers.get('content-type') || '';
         if (!r.ok || !ct.includes('application/json')) return null;

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, KeyRound, Lock, ShieldAlert, UserCheck } from 'lucide-react';
 import { BrandLogo } from '../context/BrandContext';
 import { useAuth } from '../context/AuthContext';
+import { apiUrl } from '../lib/api';
 
 interface AdminAccessPortalProps {
   onNavigate: (path: string) => void;
@@ -22,6 +23,7 @@ export const AdminAccessPortal: React.FC<AdminAccessPortalProps> = ({ onNavigate
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [hasAdmin, setHasAdmin] = useState(true);
   const [requiresSetupKey, setRequiresSetupKey] = useState(false);
+  const [apiUnavailable, setApiUnavailable] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   // Admin login fields
@@ -37,19 +39,25 @@ export const AdminAccessPortal: React.FC<AdminAccessPortalProps> = ({ onNavigate
 
   useEffect(() => {
     clearAuthError();
-    fetch('/api/auth/bootstrap-status')
+    fetch(apiUrl('/api/auth/bootstrap-status'))
       .then(async (r) => {
         const ct = r.headers.get('content-type') || '';
-        if (!r.ok || !ct.includes('application/json')) return null;
+        if (!r.ok || !ct.includes('application/json')) {
+          setApiUnavailable(true);
+          return null;
+        }
         return r.json();
       })
       .then((data) => {
         if (data && typeof data.hasAdmin === 'boolean') {
           setHasAdmin(data.hasAdmin);
           setRequiresSetupKey(Boolean(data.requiresSetupKey));
+          setApiUnavailable(false);
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        setApiUnavailable(true);
+      })
       .finally(() => setLoadingStatus(false));
   }, [clearAuthError]);
 
@@ -174,6 +182,30 @@ export const AdminAccessPortal: React.FC<AdminAccessPortalProps> = ({ onNavigate
               <p className="text-sm text-[#5C5470] text-center py-6">
                 Vérification de la console administrative...
               </p>
+            ) : apiUnavailable ? (
+              <div className="space-y-4">
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3 text-xs text-amber-900 leading-relaxed">
+                  <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1.5">
+                    <p className="font-semibold text-sm">Serveur API et base de données non connectés</p>
+                    <p>
+                      Cet hébergement statique (ex. GitHub Pages) affiche uniquement l&apos;interface frontend sans serveur Node.js ni base PostgreSQL.
+                    </p>
+                    <p>
+                      Pour activer la console administrateur, importer le logo OEM et enregistrer toutes les données en base de données, ouvrez l&apos;URL complète de l&apos;application ou configurez la variable <code className="font-mono bg-amber-100 px-1 rounded">VITE_API_BASE_URL</code> dans GitHub Actions (et <code className="font-mono bg-amber-100 px-1 rounded">CORS_ALLOWED_ORIGINS</code> sur le serveur).
+                    </p>
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/')}
+                    className="px-4 py-2 rounded-lg bg-[#3B0F70] text-white text-xs font-medium hover:bg-[#5B21B6] cursor-pointer"
+                  >
+                    Retour à l&apos;accueil
+                  </button>
+                </div>
+              </div>
             ) : (
               <>
                 {displayError && (

@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { apiUrl } from '../lib/api';
 import { BrandSettings } from '../types/oem';
 
 interface BrandContextValue {
@@ -47,7 +48,7 @@ export const BrandProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     if (settings.faviconAssetId) {
-      const href = `/api/media/${settings.faviconAssetId}`;
+      const href = apiUrl(`/api/media/${settings.faviconAssetId}`);
       let link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
       if (!link) {
         link = document.createElement('link');
@@ -60,7 +61,7 @@ export const BrandProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const refreshBrand = useCallback(async () => {
     try {
-      const resp = await fetch('/api/brand');
+      const resp = await fetch(apiUrl('/api/brand'));
       const ct = resp.headers.get('content-type') || '';
       if (resp.ok && ct.includes('application/json')) {
         const data = (await resp.json()) as BrandSettings | null;
@@ -88,7 +89,7 @@ export const BrandProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           : surface === 'light'
           ? brand.logoLightAssetId || brand.logoMainAssetId
           : brand.logoMainAssetId || brand.logoLightAssetId || brand.logoDarkAssetId;
-      return assetId ? `/api/media/${assetId}` : null;
+      return assetId ? apiUrl(`/api/media/${assetId}`) : null;
     },
     [brand]
   );
