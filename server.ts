@@ -49,6 +49,13 @@ const ALLOWED_ORIGINS = new Set(
     .map((s) => s.trim())
     .filter(Boolean)
 );
+if (process.env.APP_URL) {
+  try {
+    ALLOWED_ORIGINS.add(new URL(process.env.APP_URL).origin);
+  } catch {
+    // Ignore invalid APP_URL format
+  }
+}
 
 app.use('/api', (req, res, next) => {
   const origin = req.headers.origin;
@@ -1803,6 +1810,33 @@ app.post('/api/admin/users', requireAuth, requireRole('admin'), async (req: Auth
   } catch (err) {
     console.error('Admin create user error:', err);
     res.status(500).json({ error: 'Impossible de créer ce compte.' });
+  }
+});
+
+app.post('/api/admin/set-password', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
+  try {
+    const rawPassword = String(req.body?.password || '');
+    if (rawPassword.length < 8) {
+      return res.status(400).json({ error: 'Le mot de passe administrateur doit contenir au moins 8 caractères.' });
+    }
+    await db
+      .update(users)
+      .set({ passwordHash: hashPassword(rawPassword) })
+      .where(eq(users.id, req.authUser!.id));
+
+    await logActivity({
+      actorUid: req.authUser!.uid,
+      actorName: req.authUser!.fullName,
+      action: 'Mise à jour du mot de passe administrateur',
+      targetType: 'Compte',
+      targetLabel: req.authUser!.email,
+      isDemo: false,
+    });
+
+    res.json({ updated: true });
+  } catch (err) {
+    console.error('Admin set password error:', err);
+    res.status(500).json({ error: 'Impossible de définir le mot de passe.' });
   }
 });
 

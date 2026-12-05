@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, KeyRound, Lock, ShieldAlert, UserCheck } from 'lucide-react';
+import { ArrowLeft, ExternalLink, KeyRound, Lock, ShieldAlert, UserCheck } from 'lucide-react';
 import { BrandLogo } from '../context/BrandContext';
 import { useAuth } from '../context/AuthContext';
 import { apiUrl } from '../lib/api';
@@ -8,11 +8,21 @@ interface AdminAccessPortalProps {
   onNavigate: (path: string) => void;
 }
 
+function isInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 export const AdminAccessPortal: React.FC<AdminAccessPortalProps> = ({ onNavigate }) => {
   const {
     user,
     authenticating,
     authError,
+    needsNewTabForGoogle,
     clearAuthError,
     signInAdmin,
     bootstrapAdmin,
@@ -107,7 +117,10 @@ export const AdminAccessPortal: React.FC<AdminAccessPortalProps> = ({ onNavigate
   const handleGoogleAdmin = async () => {
     setLocalError(null);
     const logged = await signInWithGoogle();
-    if (logged && logged.role !== 'admin') {
+    if (!logged) return;
+    if (logged.role === 'admin') {
+      onNavigate('/admin');
+    } else {
       setLocalError(
         'Ce compte Google est un compte enseignant et ne dispose pas des droits de console administrative.'
       );
@@ -209,8 +222,19 @@ export const AdminAccessPortal: React.FC<AdminAccessPortalProps> = ({ onNavigate
             ) : (
               <>
                 {displayError && (
-                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                    {displayError}
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 space-y-2">
+                    <p>{displayError}</p>
+                    {needsNewTabForGoogle && typeof window !== 'undefined' && (
+                      <a
+                        href={window.location.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-semibold text-[#3B0F70] underline"
+                      >
+                        Ouvrir la console dans un nouvel onglet
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
                   </div>
                 )}
 
@@ -365,8 +389,23 @@ export const AdminAccessPortal: React.FC<AdminAccessPortalProps> = ({ onNavigate
                   className="w-full py-2.5 px-4 rounded-lg border border-[#E5E0F0] bg-white text-[#161124] font-medium text-sm hover:bg-[#FAF9FC] disabled:opacity-60 transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <UserCheck className="w-4 h-4 text-[#3B0F70]" />
-                  Connexion Google Créateur
+                  {authenticating ? 'Connexion Google en cours...' : 'Connexion Google Créateur'}
                 </button>
+
+                {isInIframe() && (
+                  <p className="text-[11px] text-[#5C5470] text-center">
+                    Si la fenêtre Google ne s&apos;ouvre pas dans l&apos;aperçu :{' '}
+                    <a
+                      href={window.location.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-[#3B0F70] underline inline-flex items-center gap-1"
+                    >
+                      ouvrir dans un nouvel onglet
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </p>
+                )}
 
                 <p className="text-[11px] text-[#5C5470] text-center pt-1">
                   Raccourci d&apos;accès rapide depuis toute la plateforme :{' '}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Shield, UserCheck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ExternalLink, Shield, UserCheck } from 'lucide-react';
 import { BrandLogo } from '../context/BrandContext';
 import { useAuth } from '../context/AuthContext';
 import { apiUrl } from '../lib/api';
@@ -18,6 +18,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
     user,
     authenticating,
     authError,
+    needsNewTabForGoogle,
     clearAuthError,
     signInWithGoogle,
     signInWithEmail,
@@ -223,8 +224,19 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                 )}
 
                 {displayError && (
-                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                    {displayError}
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 space-y-2">
+                    <p>{displayError}</p>
+                    {needsNewTabForGoogle && typeof window !== 'undefined' && (
+                      <a
+                        href={window.location.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-semibold text-[#3B0F70] underline"
+                      >
+                        Ouvrir dans un nouvel onglet
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
                   </div>
                 )}
 
@@ -374,7 +386,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                   className="w-full py-2.5 px-4 rounded-lg border border-[#E5E0F0] bg-white text-[#161124] font-medium text-sm hover:bg-[#FAF9FC] disabled:opacity-60 transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <UserCheck className="w-4 h-4 text-[#3B0F70]" />
-                  Continuer avec Google
+                  {authenticating ? 'Connexion Google en cours...' : 'Continuer avec Google'}
                 </button>
               </>
             )}

@@ -124,6 +124,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     schoolId: '',
   });
   const [creatingUser, setCreatingUser] = useState(false);
+  const [selfPassword, setSelfPassword] = useState('');
+  const [savingSelfPassword, setSavingSelfPassword] = useState(false);
 
   const loadAdminOverview = useCallback(async (silent = false) => {
     if (!silent) {
@@ -309,6 +311,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     loadAdminOverview(true);
   };
 
+  const handleSetOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (selfPassword.length < 8) {
+      setError('Le mot de passe administrateur doit contenir au moins 8 caractères.');
+      return;
+    }
+    setSavingSelfPassword(true);
+    try {
+      const resp = await authFetch('/api/admin/set-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: selfPassword }),
+      });
+      const d = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setError(d.error || 'Impossible d’enregistrer le mot de passe.');
+        return;
+      }
+      setSelfPassword('');
+      setFeedback('Mot de passe administrateur enregistré. Vous pouvez désormais vous connecter aussi par email et mot de passe.');
+    } finally {
+      setSavingSelfPassword(false);
+    }
+  };
+
   const handleCreateNotification = async (e: React.FormEvent) => {
     e.preventDefault();
     const resp = await authFetch('/api/admin/notifications', {
@@ -415,9 +443,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             </div>
           )}
 
-          {loading || !data ? (
+          {loading ? (
             <div className="rounded-2xl bg-white border border-[#E5E0F0] p-10 text-center text-sm text-[#5C5470]">
               Chargement du centre de contrôle OEM...
+            </div>
+          ) : !data ? (
+            <div className="rounded-2xl bg-white border border-[#E5E0F0] p-10 text-center space-y-3">
+              <p className="text-sm text-[#5C5470]">Impossible de charger la console administrative.</p>
+              <button
+                type="button"
+                onClick={() => loadAdminOverview(false)}
+                className="px-4 py-2 rounded-lg bg-[#3B0F70] text-white text-xs font-medium cursor-pointer"
+              >
+                Réessayer
+              </button>
             </div>
           ) : (
             <>
@@ -779,6 +818,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
               {/* USERS & ADMINISTRATORS */}
               {tab === 'users' && (
                 <div className="space-y-6">
+                  <form onSubmit={handleSetOwnPassword} className="rounded-2xl bg-white border border-[#E5E0F0] p-6 space-y-3">
+                    <div>
+                      <h2 className="font-display font-semibold text-base text-[#130724]">
+                        Sécurité de mon compte administrateur ({user?.email})
+                      </h2>
+                      <p className="text-xs text-[#5C5470]">
+                        Définissez un mot de passe console (8 caractères minimum) pour pouvoir entrer avec votre email même si Google est indisponible dans un aperçu intégré.
+                      </p>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        placeholder="Nouveau mot de passe console (8+ car.)"
+                        value={selfPassword}
+                        onChange={(e) => setSelfPassword(e.target.value)}
+                        className="flex-1 px-3 py-2 rounded-lg border border-[#E5E0F0] text-sm"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingSelfPassword}
+                        className="px-4 py-2 rounded-lg bg-[#130724] text-white text-xs font-medium hover:bg-[#3B0F70] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {savingSelfPassword ? 'Enregistrement...' : 'Enregistrer mon mot de passe'}
+                      </button>
+                    </div>
+                  </form>
+
                   <form onSubmit={handleCreateUser} className="rounded-2xl bg-white border border-[#E5E0F0] p-6 space-y-4">
                     <div>
                       <h2 className="font-display font-semibold text-lg text-[#130724]">
