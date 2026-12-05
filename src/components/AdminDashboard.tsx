@@ -112,9 +112,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   // Visual identity form
   const [brandForm, setBrandForm] = useState<Partial<BrandSettings>>({});
   const [savingBrand, setSavingBrand] = useState(false);
+  const [brandDirty, setBrandDirty] = useState(false);
 
-  const loadAdminOverview = useCallback(async () => {
-    setLoading(true);
+  // New administrator / account form
+  const [newUserForm, setNewUserForm] = useState({
+    fullName: '',
+    email: '',
+    password: '',
+    role: 'admin' as 'admin' | 'teacher',
+    schoolId: '',
+  });
+  const [creatingUser, setCreatingUser] = useState(false);
+
+  const loadAdminOverview = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     try {
       const resp = await authFetch('/api/admin/overview');
       if (!resp.ok) {
@@ -123,23 +136,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       }
       const payload = (await resp.json()) as AdminOverviewData;
       setData(payload);
-      if (payload.schools.length > 0 && !classForm.schoolId) {
-        setClassForm((prev) => ({ ...prev, schoolId: payload.schools[0].id }));
+      if (payload.schools.length > 0) {
+        setClassForm((prev) => (prev.schoolId ? prev : { ...prev, schoolId: payload.schools[0].id }));
       }
       if (payload.brand) {
         setBrandForm(payload.brand);
-      } else {
-        setBrandForm(brand);
       }
     } catch (err: any) {
       setError(err?.message || 'Erreur de chargement.');
     } finally {
       setLoading(false);
     }
-  }, [authFetch, brand, classForm.schoolId]);
+  }, [authFetch]);
 
   useEffect(() => {
-    loadAdminOverview();
+    loadAdminOverview(false);
   }, [loadAdminOverview]);
 
   const handleUploadBrandAsset = async (
@@ -168,7 +179,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       return;
     }
     setBrandForm((prev) => ({ ...prev, [field]: result.id }));
-    setFeedback(`Image importée (${file.name}). Cliquez sur « Enregistrer l’identité visuelle » pour appliquer.`);
+    setBrandDirty(true);
+    setFeedback(`Image importée (${file.name}). Cliquez sur « Enregistrer l’identité visuelle » ci-dessous pour appliquer sur toute la plateforme.`);
   };
 
   const handleSaveBrand = async (e: React.FormEvent) => {
@@ -183,8 +195,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       });
       const updated = await resp.json();
       if (!resp.ok) throw new Error(updated.error || 'Échec de l’enregistrement.');
+      setBrandDirty(false);
       await refreshBrand();
-      await loadAdminOverview();
+      await loadAdminOverview(true);
       setFeedback('Identité visuelle et paramètres OEM enregistrés avec succès.');
     } catch (err: any) {
       setError(err?.message || 'Erreur de sauvegarde.');
@@ -207,12 +220,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     }
     setSchoolForm({ name: '', code: '', region: 'District de Bamako', city: 'Bamako', type: 'Lycée' });
     setFeedback(`Établissement "${d.name}" ajouté.`);
-    loadAdminOverview();
+    loadAdminOverview(true);
   };
 
   const handleToggleSchool = async (id: number) => {
     const resp = await authFetch(`/api/admin/schools/${id}/toggle`, { method: 'PATCH' });
-    if (resp.ok) loadAdminOverview();
+    if (resp.ok) loadAdminOverview(true);
   };
 
   const handleAddClass = async (e: React.FormEvent) => {
@@ -225,7 +238,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     if (resp.ok) {
       setClassForm((prev) => ({ ...prev, name: '' }));
       setFeedback('Classe ajoutée.');
-      loadAdminOverview();
+      loadAdminOverview(true);
     }
   };
 
@@ -243,19 +256,56 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     }
     setSubjectForm({ name: '', code: '', defaultCoefficient: 2 });
     setFeedback(`Matière "${d.name}" ajoutée.`);
-    loadAdminOverview();
+    loadAdminOverview(true);
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setCreatingUser(true);
+    try {
+      const resp = await authFetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: newUserForm.fullName.trim(),
+          email: newUserForm.email.trim(),
+          password: newUserForm.password,
+          role: newUserForm.role,
+          schoolId: newUserForm.schoolId ? Number(newUserForm.schoolId) : null,
+        }),
+      });
+      const d = await resp.json();
+      if (!resp.ok) {
+        setError(d.error || 'Impossible de créer ce compte.');
+        return;
+      }
+      setNewUserForm({ fullName: '', email: '', password: '', role: 'admin', schoolId: '' });
+      setFeedback(
+        d.role === 'admin'
+          ? `Nouvel administrateur « ${d.fullName} » ajouté à la console.`
+          : `Compte enseignant « ${d.fullName} » créé.`
+      );
+      loadAdminOverview(true);
+    } finally {
+      setCreatingUser(false);
+    }
   };
 
   const handleUpdateUser = async (id: number, patch: Partial<AuthUser>) => {
+    setError(null);
     const resp = await authFetch(`/api/admin/users/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
-    if (resp.ok) {
-      setFeedback('Compte utilisateur mis à jour.');
-      loadAdminOverview();
+    const d = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      setError(d.error || 'Modification refusée.');
+      return;
     }
+    setFeedback('Compte utilisateur mis à jour.');
+    loadAdminOverview(true);
   };
 
   const handleCreateNotification = async (e: React.FormEvent) => {
@@ -268,7 +318,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     if (resp.ok) {
       setNotifForm({ title: '', message: '', channel: 'platform', audience: 'all' });
       setFeedback('Notification envoyée.');
-      loadAdminOverview();
+      loadAdminOverview(true);
     }
   };
 
@@ -373,6 +423,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
               {/* OVERVIEW */}
               {tab === 'overview' && (
                 <div className="space-y-6">
+                  <div className="rounded-2xl bg-[#130724] text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-mono text-[#D4AF37]">
+                        CONSOLE CRÉATEUR &amp; ADMINISTRATEURS · RACCOURCI : CTRL + SHIFT + A
+                      </p>
+                      <h1 className="mt-1 font-display font-bold text-lg sm:text-xl">
+                        Bienvenue, {user?.fullName}
+                      </h1>
+                      <p className="mt-1 text-xs text-violet-200/80">
+                        Gérez le logo officiel OEM, les administrateurs de la plateforme et la configuration des établissements.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setTab('branding')}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#D4AF37] text-[#130724] text-xs font-semibold hover:bg-[#E5C454] cursor-pointer"
+                      >
+                        <Palette className="w-4 h-4" />
+                        {brand.logoMainAssetId ? 'Modifier le logo OEM' : 'Importer le logo OEM'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('users')}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-white/25 text-white text-xs font-medium hover:bg-white/10 cursor-pointer"
+                      >
+                        <Users className="w-4 h-4" />
+                        Ajouter un administrateur
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="rounded-xl bg-white border border-[#E5E0F0] p-4">
                       <div className="text-xs text-[#5C5470]">Établissements actifs</div>
@@ -381,7 +463,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                       </div>
                     </div>
                     <div className="rounded-xl bg-white border border-[#E5E0F0] p-4">
-                      <div className="text-xs text-[#5C5470]">Enseignants & Admins</div>
+                      <div className="text-xs text-[#5C5470]">Enseignants &amp; Admins</div>
                       <div className="mt-1 font-display font-bold text-2xl tabular-nums text-[#3B0F70]">
                         {data.users.length}
                       </div>
@@ -458,7 +540,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                                   headers: { 'Content-Type': 'application/json' },
                                   body: JSON.stringify({ status: req.status === 'traité' ? 'nouveau' : 'traité' }),
                                 });
-                                loadAdminOverview();
+                                loadAdminOverview(true);
                               }}
                               className={`px-3 py-1.5 rounded-lg text-xs font-medium shrink-0 cursor-pointer ${
                                 req.status === 'traité'
@@ -620,7 +702,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                             aria-label={`Supprimer ${c.name}`}
                             onClick={async () => {
                               await authFetch(`/api/admin/classes/${c.id}`, { method: 'DELETE' });
-                              loadAdminOverview();
+                              loadAdminOverview(true);
                             }}
                             className="p-1.5 text-[#5C5470] hover:text-red-700 cursor-pointer"
                           >
@@ -680,7 +762,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                             aria-label={`Supprimer ${sub.name}`}
                             onClick={async () => {
                               await authFetch(`/api/admin/subjects/${sub.id}`, { method: 'DELETE' });
-                              loadAdminOverview();
+                              loadAdminOverview(true);
                             }}
                             className="p-1.5 text-[#5C5470] hover:text-red-700 cursor-pointer"
                           >
@@ -693,73 +775,151 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                 </div>
               )}
 
-              {/* USERS */}
+              {/* USERS & ADMINISTRATORS */}
               {tab === 'users' && (
-                <div className="rounded-2xl bg-white border border-[#E5E0F0] overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-[#E5E0F0] bg-[#FAF9FC] text-xs font-medium text-[#5C5470]">
-                        <th className="py-3 px-4">Nom</th>
-                        <th className="py-3 px-4">Email</th>
-                        <th className="py-3 px-4">Rôle</th>
-                        <th className="py-3 px-4">Établissement</th>
-                        <th className="py-3 px-4 text-right">Statut</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E5E0F0]">
-                      {data.users.map((u) => (
-                        <tr key={u.id}>
-                          <td className="py-3 px-4 font-medium text-[#130724]">
-                            {u.fullName}
-                          </td>
-                          <td className="py-3 px-4 text-xs text-[#5C5470]">{u.email}</td>
-                          <td className="py-3 px-4">
-                            <select
-                              aria-label={`Rôle de ${u.fullName}`}
-                              value={u.role}
-                              onChange={(e) =>
-                                handleUpdateUser(u.id, { role: e.target.value === 'admin' ? 'admin' : 'teacher' })
-                              }
-                              className="px-2.5 py-1 rounded-lg border border-[#E5E0F0] bg-white text-xs"
-                            >
-                              <option value="teacher">Enseignant</option>
-                              <option value="admin">Administrateur</option>
-                            </select>
-                          </td>
-                          <td className="py-3 px-4">
-                            <select
-                              aria-label={`Établissement de ${u.fullName}`}
-                              value={u.schoolId || ''}
-                              onChange={(e) =>
-                                handleUpdateUser(u.id, { schoolId: e.target.value ? Number(e.target.value) : null })
-                              }
-                              className="px-2.5 py-1 rounded-lg border border-[#E5E0F0] bg-white text-xs"
-                            >
-                              <option value="">Tous / Global</option>
-                              {data.schools.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                  {s.name}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateUser(u.id, { isActive: !u.isActive })}
-                              className={`px-3 py-1 rounded-lg text-xs font-medium cursor-pointer ${
-                                u.isActive !== false
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : 'bg-red-50 text-red-700 border border-red-200'
-                              }`}
-                            >
-                              {u.isActive !== false ? 'Actif' : 'Suspendu'}
-                            </button>
-                          </td>
+                <div className="space-y-6">
+                  <form onSubmit={handleCreateUser} className="rounded-2xl bg-white border border-[#E5E0F0] p-6 space-y-4">
+                    <div>
+                      <h2 className="font-display font-semibold text-lg text-[#130724]">
+                        Ajouter un administrateur ou un compte
+                      </h2>
+                      <p className="text-xs text-[#5C5470]">
+                        Seuls les comptes avec le rôle <strong>Administrateur</strong> peuvent ouvrir cette console et modifier la plateforme. Les enseignants accèdent uniquement aux examens, quiz et corrections.
+                      </p>
+                    </div>
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                      <input
+                        type="text"
+                        required
+                        placeholder="Nom complet *"
+                        value={newUserForm.fullName}
+                        onChange={(e) => setNewUserForm((p) => ({ ...p, fullName: e.target.value }))}
+                        className="px-3 py-2 rounded-lg border border-[#E5E0F0] text-sm"
+                      />
+                      <input
+                        type="email"
+                        required
+                        placeholder="Adresse email *"
+                        value={newUserForm.email}
+                        onChange={(e) => setNewUserForm((p) => ({ ...p, email: e.target.value }))}
+                        className="px-3 py-2 rounded-lg border border-[#E5E0F0] text-sm"
+                      />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        placeholder="Mot de passe (6+ car.) *"
+                        value={newUserForm.password}
+                        onChange={(e) => setNewUserForm((p) => ({ ...p, password: e.target.value }))}
+                        className="px-3 py-2 rounded-lg border border-[#E5E0F0] text-sm"
+                      />
+                      <select
+                        aria-label="Rôle du nouveau compte"
+                        value={newUserForm.role}
+                        onChange={(e) =>
+                          setNewUserForm((p) => ({
+                            ...p,
+                            role: e.target.value === 'teacher' ? 'teacher' : 'admin',
+                          }))
+                        }
+                        className="px-3 py-2 rounded-lg border border-[#E5E0F0] bg-white text-sm font-medium"
+                      >
+                        <option value="admin">Administrateur (Console)</option>
+                        <option value="teacher">Enseignant (Examens)</option>
+                      </select>
+                      <select
+                        aria-label="Établissement"
+                        value={newUserForm.schoolId}
+                        onChange={(e) => setNewUserForm((p) => ({ ...p, schoolId: e.target.value }))}
+                        className="px-3 py-2 rounded-lg border border-[#E5E0F0] bg-white text-sm"
+                      >
+                        <option value="">Global (tous)</option>
+                        {data.schools.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={creatingUser}
+                      className="px-5 py-2 rounded-lg bg-[#3B0F70] text-white text-sm font-medium hover:bg-[#5B21B6] disabled:opacity-60 cursor-pointer"
+                    >
+                      {creatingUser ? 'Création...' : 'Créer le compte'}
+                    </button>
+                  </form>
+
+                  <div className="rounded-2xl bg-white border border-[#E5E0F0] overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-sm">
+                      <thead>
+                        <tr className="border-b border-[#E5E0F0] bg-[#FAF9FC] text-xs font-medium text-[#5C5470]">
+                          <th className="py-3 px-4">Nom</th>
+                          <th className="py-3 px-4">Email</th>
+                          <th className="py-3 px-4">Rôle</th>
+                          <th className="py-3 px-4">Établissement</th>
+                          <th className="py-3 px-4 text-right">Statut</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E0F0]">
+                        {data.users.map((u) => (
+                          <tr key={u.id}>
+                            <td className="py-3 px-4 font-medium text-[#130724]">
+                              {u.fullName}
+                            </td>
+                            <td className="py-3 px-4 text-xs text-[#5C5470]">{u.email}</td>
+                            <td className="py-3 px-4">
+                              <select
+                                aria-label={`Rôle de ${u.fullName}`}
+                                value={u.role}
+                                onChange={(e) =>
+                                  handleUpdateUser(u.id, { role: e.target.value === 'admin' ? 'admin' : 'teacher' })
+                                }
+                                className={`px-2.5 py-1 rounded-lg border text-xs font-medium ${
+                                  u.role === 'admin'
+                                    ? 'border-[#3B0F70]/40 bg-[#F4F1FA] text-[#3B0F70]'
+                                    : 'border-[#E5E0F0] bg-white text-[#161124]'
+                                }`}
+                              >
+                                <option value="teacher">Enseignant</option>
+                                <option value="admin">Administrateur</option>
+                              </select>
+                            </td>
+                            <td className="py-3 px-4">
+                              <select
+                                aria-label={`Établissement de ${u.fullName}`}
+                                value={u.schoolId || ''}
+                                onChange={(e) =>
+                                  handleUpdateUser(u.id, { schoolId: e.target.value ? Number(e.target.value) : null })
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-[#E5E0F0] bg-white text-xs"
+                              >
+                                <option value="">Tous / Global</option>
+                                {data.schools.map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateUser(u.id, { isActive: !u.isActive })}
+                                className={`px-3 py-1 rounded-lg text-xs font-medium cursor-pointer ${
+                                  u.isActive !== false
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-red-50 text-red-700 border border-red-200'
+                                }`}
+                              >
+                                {u.isActive !== false ? 'Actif' : 'Suspendu'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
 
@@ -950,7 +1110,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                       ))}
                     </div>
 
-                    <div className="flex justify-end">
+                    {brandDirty && (
+                      <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900">
+                        Vous avez importé ou modifié un fichier visuel. Cliquez sur <strong>« Enregistrer l’identité visuelle »</strong> ci-dessous pour publier le logo sur l’ensemble de la plateforme.
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-xs text-[#5C5470]">
+                        Formats acceptés : PNG, JPEG, WEBP, ICO (max 4 Mo)
+                      </span>
                       <button
                         type="submit"
                         disabled={savingBrand}
@@ -1091,7 +1260,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                               type="button"
                               onClick={async () => {
                                 await authFetch(`/api/admin/future-modules/${mod.id}`, { method: 'PATCH' });
-                                loadAdminOverview();
+                                loadAdminOverview(true);
                               }}
                               className={`px-3 py-1 rounded-lg text-xs font-medium cursor-pointer ${
                                 mod.enabledInPreview

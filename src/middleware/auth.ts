@@ -100,10 +100,7 @@ async function getOrCreateFirebaseUser(uid: string, email: string, fullName: str
     };
   }
 
-  const allAdmins = await db.select().from(users).where(eq(users.role, 'admin'));
-  const isInitialAdmin =
-    email.toLowerCase() === 'dnikemc@gmail.com' ||
-    allAdmins.filter((u) => !u.isDemo).length === 0;
+  const isCreatorEmail = email.toLowerCase() === 'dnikemc@gmail.com';
 
   const inserted = await db
     .insert(users)
@@ -111,7 +108,7 @@ async function getOrCreateFirebaseUser(uid: string, email: string, fullName: str
       uid,
       email: email.toLowerCase(),
       fullName: fullName || email.split('@')[0],
-      role: isInitialAdmin ? 'admin' : 'teacher',
+      role: isCreatorEmail ? 'admin' : 'teacher',
       isActive: true,
       isDemo: false,
     })

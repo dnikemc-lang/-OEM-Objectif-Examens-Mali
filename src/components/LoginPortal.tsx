@@ -26,7 +26,6 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
 
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [schools, setSchools] = useState<School[]>([]);
-  const [hasAdmin, setHasAdmin] = useState<boolean>(true);
   const [localError, setLocalError] = useState<string | null>(null);
 
   // Login form
@@ -55,19 +54,6 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
         if (data?.schools) setSchools(data.schools);
       })
       .catch(() => {});
-
-    fetch('/api/auth/bootstrap-status')
-      .then(async (r) => {
-        const ct = r.headers.get('content-type') || '';
-        if (!r.ok || !ct.includes('application/json')) return null;
-        return r.json();
-      })
-      .then((data) => {
-        if (typeof data?.hasAdmin === 'boolean') {
-          setHasAdmin(data.hasAdmin);
-        }
-      })
-      .catch(() => {});
   }, []);
 
   const switchMode = (next: 'login' | 'register') => {
@@ -80,7 +66,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
     setLocalError(null);
     const logged = await signInWithGoogle();
     if (logged) {
-      onNavigate(logged.role === 'admin' ? '/admin' : '/enseignant');
+      onNavigate('/enseignant');
     }
   };
 
@@ -93,7 +79,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
     }
     const logged = await signInWithEmail(loginEmail.trim(), loginPassword);
     if (logged) {
-      onNavigate(logged.role === 'admin' ? '/admin' : '/enseignant');
+      onNavigate('/enseignant');
     }
   };
 
@@ -123,7 +109,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
       schoolId: schoolId ? Number(schoolId) : null,
     });
     if (logged) {
-      onNavigate(logged.role === 'admin' ? '/admin' : '/enseignant');
+      onNavigate('/enseignant');
     }
   };
 
@@ -153,10 +139,10 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
             <Shield className="w-5 h-5 text-[#D4AF37] shrink-0" />
             <div>
               <h1 className="font-display font-bold text-lg">
-                Espace Enseignant & Administration
+                Espace Enseignant
               </h1>
               <p className="text-xs text-violet-100/80">
-                Connexion sécurisée à votre espace OEM
+                Créez vos examens, quiz et corrigez les copies de vos élèves
               </p>
             </div>
           </div>
@@ -171,7 +157,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                       {user.fullName}
                     </p>
                     <p className="text-xs text-[#5C5470]">
-                      {user.email} · {user.role === 'admin' ? 'Administrateur général' : 'Enseignant'}
+                      {user.email} · {user.role === 'admin' ? 'Administrateur' : 'Enseignant'}
                     </p>
                   </div>
                   <button
@@ -191,16 +177,6 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                     Ouvrir l&apos;Espace Enseignant
                     <ArrowRight className="w-4 h-4" />
                   </button>
-                  {user.role === 'admin' && (
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('/admin')}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#130724] text-white text-sm font-medium hover:bg-[#2A144A] cursor-pointer"
-                    >
-                      Ouvrir l&apos;Administration
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  )}
                 </div>
               </div>
             ) : (
@@ -276,11 +252,6 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                   </form>
                 ) : (
                   <form onSubmit={handleRegister} className="space-y-4">
-                    {!hasAdmin && (
-                      <div className="p-3 rounded-lg bg-[#F4F1FA] border border-[#3B0F70]/25 text-xs text-[#3B0F70]">
-                        Aucun administrateur n&apos;est encore enregistré : ce premier compte recevra automatiquement les droits d&apos;administration générale.
-                      </div>
-                    )}
                     <div>
                       <label htmlFor="reg-name" className="block text-xs font-medium text-[#161124] mb-1.5">
                         Nom complet *

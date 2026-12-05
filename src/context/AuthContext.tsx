@@ -10,6 +10,13 @@ interface RegisterParams {
   schoolId?: number | null;
 }
 
+interface AdminBootstrapParams {
+  fullName: string;
+  email: string;
+  password: string;
+  setupKey?: string;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   token: string | null;
@@ -18,6 +25,8 @@ interface AuthContextValue {
   clearAuthError: () => void;
   signInWithGoogle: () => Promise<AuthUser | null>;
   signInWithEmail: (email: string, password: string) => Promise<AuthUser | null>;
+  signInAdmin: (email: string, password: string) => Promise<AuthUser | null>;
+  bootstrapAdmin: (params: AdminBootstrapParams) => Promise<AuthUser | null>;
   registerAccount: (params: RegisterParams) => Promise<AuthUser | null>;
   logout: () => Promise<void>;
   authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -31,6 +40,8 @@ const AuthContext = createContext<AuthContextValue>({
   clearAuthError: () => {},
   signInWithGoogle: async () => null,
   signInWithEmail: async () => null,
+  signInAdmin: async () => null,
+  bootstrapAdmin: async () => null,
   registerAccount: async () => null,
   logout: async () => {},
   authFetch: fetch,
@@ -141,6 +152,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const signInAdmin = useCallback(async (email: string, password: string) => {
+    setAuthenticating(true);
+    setAuthError(null);
+    try {
+      const resp = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await safeReadJson(resp);
+      if (!resp.ok || !data?.user || !data?.token) {
+        throw new Error(
+          data?.error ||
+            'Console administrative inaccessible depuis cet aperçu statique.'
+        );
+      }
+      setToken(data.token);
+      setUser(data.user);
+      return data.user as AuthUser;
+    } catch (err: any) {
+      setAuthError(err?.message || 'Connexion administrateur refusée.');
+      return null;
+    } finally {
+      setAuthenticating(false);
+    }
+  }, []);
+
+  const bootstrapAdmin = useCallback(async (params: AdminBootstrapParams) => {
+    setAuthenticating(true);
+    setAuthError(null);
+    try {
+      const resp = await fetch('/api/admin/bootstrap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const data = await safeReadJson(resp);
+      if (!resp.ok || !data?.user || !data?.token) {
+        throw new Error(
+          data?.error ||
+            'Initialisation administrateur impossible sans le serveur API actif.'
+        );
+      }
+      setToken(data.token);
+      setUser(data.user);
+      return data.user as AuthUser;
+    } catch (err: any) {
+      setAuthError(err?.message || 'Impossible d’initialiser le compte administrateur.');
+      return null;
+    } finally {
+      setAuthenticating(false);
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     setToken(null);
     setUser(null);
@@ -175,6 +240,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         clearAuthError,
         signInWithGoogle,
         signInWithEmail,
+        signInAdmin,
+        bootstrapAdmin,
         registerAccount,
         logout,
         authFetch,

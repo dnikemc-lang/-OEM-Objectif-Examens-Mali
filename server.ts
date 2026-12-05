@@ -276,10 +276,27 @@ app.post('/api/contact', async (req, res) => {
 // AUTHENTICATION (FIREBASE + EMAIL/PASSWORD)
 // ============================================================================
 
+function sanitizeUserRow(u: typeof users.$inferSelect) {
+  return {
+    id: u.id,
+    uid: u.uid,
+    email: u.email,
+    fullName: u.fullName,
+    role: u.role === 'admin' ? ('admin' as const) : ('teacher' as const),
+    schoolId: u.schoolId,
+    isActive: u.isActive,
+    isDemo: false,
+    createdAt: u.createdAt,
+  };
+}
+
 app.get('/api/auth/bootstrap-status', async (_req, res) => {
   try {
     const admins = await db.select({ id: users.id }).from(users).where(eq(users.role, 'admin'));
-    res.json({ hasAdmin: admins.length > 0 });
+    res.json({
+      hasAdmin: admins.length > 0,
+      requiresSetupKey: Boolean((process.env.ADMIN_SETUP_KEY || '').trim()),
+    });
   } catch (err) {
     console.error('Bootstrap status error:', err);
     res.status(500).json({ error: 'Erreur de vérification du statut administrateur.' });
@@ -307,15 +324,13 @@ app.post('/api/auth/register', async (req, res) => {
       return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères.' });
     }
 
-    const existing = await db.select().from(users).where(eq(users.email, cleanEmail));
+    const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, cleanEmail));
     if (existing.length > 0) {
       return res.status(409).json({ error: 'Un compte existe déjà avec cette adresse email.' });
     }
 
-    const existingAdmins = await db.select({ id: users.id }).from(users).where(eq(users.role, 'admin'));
-    const role: 'admin' | 'teacher' =
-      existingAdmins.length === 0 || cleanEmail === 'dnikemc@gmail.com' ? 'admin' : 'teacher';
-
+    // Public registration is strictly for teachers; console admin access is managed separately.
+    const role = 'teacher' as const;
     const parsedSchoolId = schoolId ? Number(schoolId) : null;
     const uid = `oem_${crypto.randomUUID()}`;
     const [created] = await db
@@ -336,7 +351,7 @@ app.post('/api/auth/register', async (req, res) => {
     await logActivity({
       actorUid: created.uid,
       actorName: created.fullName,
-      action: 'Création de compte',
+      action: 'Création de compte enseignant',
       targetType: 'Utilisateur',
       targetLabel: `${created.email} (${role})`,
       isDemo: false,
@@ -344,15 +359,7 @@ app.post('/api/auth/register', async (req, res) => {
 
     res.status(201).json({
       token,
-      user: {
-        id: created.id,
-        uid: created.uid,
-        email: created.email,
-        fullName: created.fullName,
-        role,
-        schoolId: created.schoolId,
-        isDemo: false,
-      },
+      user: sanitizeUserRow(created),
     });
   } catch (err) {
     console.error('Register error:', err);
@@ -384,19 +391,119 @@ app.post('/api/auth/login', async (req, res) => {
 
     res.json({
       token,
-      user: {
-        id: u.id,
-        uid: u.uid,
-        email: u.email,
-        fullName: u.fullName,
-        role,
-        schoolId: u.schoolId,
-        isDemo: false,
-      },
+      user: sanitizeUserRow(u),
     });
   } catch (err) {
     console.error('Login error:', err);
     res.status(500).json({ error: 'Erreur lors de la connexion.' });
+  }
+});
+
+app.post('/api/admin/bootstrap', async (req, res) => {
+  try {
+    const existingAdmins = await db.select({ id: users.id }).from(users).where(eq(users.role, 'admin'));
+    if (existingAdmins.length > 0) {
+      return res.status(403).json({
+        error: 'La console administrative est déjà initialisée. Connectez-vous avec un compte administrateur.',
+      });
+    }
+
+    const expectedKey = (process.env.ADMIN_SETUP_KEY || '').trim();
+    if (expectedKey) {
+      const providedKey = String(req.body?.setupKey || '').trim();
+      const expectedBuf = Buffer.from(expectedKey);
+      const providedBuf = Buffer.from(providedKey);
+      if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+        return res.status(403).json({ error: 'Clé d’initialisation administrateur invalide.' });
+      }
+    }
+
+    const cleanName = String(req.body?.fullName || '').trim();
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const rawPassword = String(req.body?.password || '');
+
+    if (cleanName.length < 2) {
+      return res.status(400).json({ error: 'Veuillez saisir votre nom complet.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Adresse email administrateur invalide.' });
+    }
+    if (rawPassword.length < 8) {
+      return res.status(400).json({ error: 'Le mot de passe administrateur doit contenir au moins 8 caractères.' });
+    }
+
+    const existingUser = await db.select({ id: users.id }).from(users).where(eq(users.email, cleanEmail));
+    if (existingUser.length > 0) {
+      return res.status(409).json({ error: 'Un compte utilise déjà cette adresse email.' });
+    }
+
+    const uid = `adm_${crypto.randomUUID()}`;
+    const [created] = await db
+      .insert(users)
+      .values({
+        uid,
+        email: cleanEmail,
+        fullName: cleanName,
+        passwordHash: hashPassword(rawPassword),
+        role: 'admin',
+        schoolId: null,
+        isActive: true,
+        isDemo: false,
+      })
+      .returning();
+
+    const token = signSessionToken(created.uid, 'admin');
+    await logActivity({
+      actorUid: created.uid,
+      actorName: created.fullName,
+      action: 'Initialisation de la console créateur',
+      targetType: 'Administrateur',
+      targetLabel: created.email,
+      isDemo: false,
+    });
+
+    res.status(201).json({
+      token,
+      user: sanitizeUserRow(created),
+    });
+  } catch (err) {
+    console.error('Admin bootstrap error:', err);
+    res.status(500).json({ error: 'Impossible d’initialiser la console administrative.' });
+  }
+});
+
+app.post('/api/admin/login', async (req, res) => {
+  try {
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const rawPassword = String(req.body?.password || '');
+
+    if (!cleanEmail || !rawPassword) {
+      return res.status(400).json({ error: 'Email et mot de passe requis.' });
+    }
+
+    const found = await db.select().from(users).where(eq(users.email, cleanEmail));
+    if (found.length === 0 || !found[0].passwordHash || !verifyPassword(rawPassword, found[0].passwordHash)) {
+      return res.status(401).json({ error: 'Identifiants administrateur incorrects.' });
+    }
+
+    const u = found[0];
+    if (!u.isActive) {
+      return res.status(403).json({ error: 'Ce compte administrateur est suspendu.' });
+    }
+    if (u.role !== 'admin') {
+      return res.status(403).json({
+        error: 'Accès refusé : la console administrative est réservée au créateur et aux administrateurs.',
+      });
+    }
+
+    const token = signSessionToken(u.uid, 'admin');
+    res.json({
+      token,
+      user: sanitizeUserRow(u),
+    });
+  } catch (err) {
+    console.error('Admin login error:', err);
+    res.status(500).json({ error: 'Erreur lors de la connexion à la console administrative.' });
   }
 });
 
@@ -1374,7 +1481,17 @@ app.get('/api/admin/overview', requireAuth, requireRole('admin'), async (_req, r
       db.select().from(schools).orderBy(schools.name),
       db.select().from(classes).orderBy(classes.name),
       db.select().from(subjects).orderBy(subjects.name),
-      db.select().from(users).orderBy(desc(users.createdAt)),
+      db.select({
+        id: users.id,
+        uid: users.uid,
+        email: users.email,
+        fullName: users.fullName,
+        role: users.role,
+        schoolId: users.schoolId,
+        isActive: users.isActive,
+        isDemo: users.isDemo,
+        createdAt: users.createdAt,
+      }).from(users).orderBy(desc(users.createdAt)),
       db.select().from(exams).orderBy(desc(exams.createdAt)),
       db.select().from(submissions).orderBy(desc(submissions.startedAt)),
       db.select().from(activityLogs).orderBy(desc(activityLogs.createdAt)).limit(40),
@@ -1613,6 +1730,60 @@ app.delete('/api/admin/subjects/:id', requireAuth, requireRole('admin'), async (
   }
 });
 
+app.post('/api/admin/users', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
+  try {
+    const cleanName = String(req.body?.fullName || '').trim();
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const rawPassword = String(req.body?.password || '');
+    const role: 'admin' | 'teacher' = req.body?.role === 'teacher' ? 'teacher' : 'admin';
+    const parsedSchoolId = req.body?.schoolId ? Number(req.body.schoolId) : null;
+
+    if (cleanName.length < 2) {
+      return res.status(400).json({ error: 'Veuillez renseigner le nom complet.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Adresse email invalide.' });
+    }
+    if (rawPassword.length < 6) {
+      return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères.' });
+    }
+
+    const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, cleanEmail));
+    if (existing.length > 0) {
+      return res.status(409).json({ error: 'Un compte existe déjà avec cette adresse email.' });
+    }
+
+    const uid = `${role === 'admin' ? 'adm' : 'oem'}_${crypto.randomUUID()}`;
+    const [created] = await db
+      .insert(users)
+      .values({
+        uid,
+        email: cleanEmail,
+        fullName: cleanName,
+        passwordHash: hashPassword(rawPassword),
+        role,
+        schoolId: parsedSchoolId && Number.isFinite(parsedSchoolId) ? parsedSchoolId : null,
+        isActive: true,
+        isDemo: false,
+      })
+      .returning();
+
+    await logActivity({
+      actorUid: req.authUser!.uid,
+      actorName: req.authUser!.fullName,
+      action: role === 'admin' ? 'Ajout d’un administrateur' : 'Ajout d’un enseignant',
+      targetType: 'Compte',
+      targetLabel: `${created.fullName} (${created.email})`,
+      isDemo: false,
+    });
+
+    res.status(201).json(sanitizeUserRow(created));
+  } catch (err) {
+    console.error('Admin create user error:', err);
+    res.status(500).json({ error: 'Impossible de créer ce compte.' });
+  }
+});
+
 app.patch('/api/admin/users/:id', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
@@ -1620,12 +1791,27 @@ app.patch('/api/admin/users/:id', requireAuth, requireRole('admin'), async (req:
     const found = await db.select().from(users).where(eq(users.id, id));
     if (found.length === 0) return res.status(404).json({ error: 'Utilisateur introuvable.' });
 
+    const target = found[0];
+    const nextRole = role === 'admin' || role === 'teacher' ? role : target.role;
+    const nextActive = isActive !== undefined ? Boolean(isActive) : target.isActive;
+
+    // Prevent removing the last active administrator
+    if (target.role === 'admin' && (nextRole !== 'admin' || !nextActive)) {
+      const allAdmins = await db.select().from(users).where(eq(users.role, 'admin'));
+      const remainingActiveAdmins = allAdmins.filter((a) => a.id !== target.id && a.isActive);
+      if (remainingActiveAdmins.length === 0) {
+        return res.status(400).json({
+          error: 'Impossible de suspendre ou rétrograder le dernier administrateur actif.',
+        });
+      }
+    }
+
     const [updated] = await db
       .update(users)
       .set({
-        role: role === 'admin' || role === 'teacher' ? role : found[0].role,
-        isActive: isActive !== undefined ? Boolean(isActive) : found[0].isActive,
-        schoolId: schoolId !== undefined ? (schoolId ? Number(schoolId) : null) : found[0].schoolId,
+        role: nextRole,
+        isActive: nextActive,
+        schoolId: schoolId !== undefined ? (schoolId ? Number(schoolId) : null) : target.schoolId,
       })
       .where(eq(users.id, id))
       .returning();
@@ -1639,7 +1825,7 @@ app.patch('/api/admin/users/:id', requireAuth, requireRole('admin'), async (req:
       isDemo: req.authUser!.isDemo,
     });
 
-    res.json(updated);
+    res.json(sanitizeUserRow(updated));
   } catch (err) {
     console.error('Update user error:', err);
     res.status(500).json({ error: 'Erreur lors de la modification du compte.' });

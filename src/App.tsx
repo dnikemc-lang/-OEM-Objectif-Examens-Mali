@@ -6,6 +6,7 @@ import { LoginPortal } from './components/LoginPortal';
 import { StudentExamPortal } from './components/StudentExamPortal';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { AdminDashboard } from './components/AdminDashboard';
+import { AdminAccessPortal } from './components/AdminAccessPortal';
 import { OfflineIndicator } from './components/pwa/OfflineIndicator';
 
 interface ErrorBoundaryState {
@@ -103,6 +104,21 @@ const AppRouter: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const key = e.key?.toLowerCase();
+      if (key !== 'a') return;
+      const isCtrlOrCmdShortcut = (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey;
+      const isAltShiftShortcut = e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey;
+      if (isCtrlOrCmdShortcut || isAltShiftShortcut) {
+        e.preventDefault();
+        navigate('/admin');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigate]);
+
   const [pathOnly, queryString = ''] = route.split('?');
   const searchParams = new URLSearchParams(queryString);
 
@@ -138,7 +154,7 @@ const AppRouter: React.FC = () => {
 
   if (pathOnly === '/admin') {
     if (!user || user.role !== 'admin') {
-      return <LoginPortal initialMode="login" onNavigate={navigate} />;
+      return <AdminAccessPortal onNavigate={navigate} />;
     }
     return <AdminDashboard onNavigate={navigate} />;
   }

@@ -301,7 +301,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
               Consulter une copie
             </button>
             <button type="button" onClick={() => onNavigate('/espace')} className="hover:text-[#3B0F70] cursor-pointer">
-              Enseignant / Admin
+              Espace Enseignant
             </button>
             <PWAInstallButton />
           </div>
