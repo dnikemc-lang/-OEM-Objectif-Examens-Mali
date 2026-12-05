@@ -59,6 +59,7 @@ export const users = pgTable('users', {
   uid: text('uid').notNull().unique(),
   email: text('email').notNull(),
   fullName: text('full_name').notNull(),
+  passwordHash: text('password_hash'),
   role: text('role').notNull().default('teacher'), // 'admin' | 'teacher'
   schoolId: integer('school_id').references(() => schools.id, { onDelete: 'set null' }),
   isActive: boolean('is_active').notNull().default(true),

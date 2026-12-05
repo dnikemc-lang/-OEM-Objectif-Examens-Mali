@@ -293,7 +293,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
               <BrandLogo surface="light" />
             </button>
             <span className="hidden md:inline text-xs text-[#5C5470]">
-              Administration Générale {user?.isDemo ? '· Mode Démonstration' : ''}
+              Administration Générale
             </span>
           </div>
 
@@ -433,7 +433,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                   {/* Contact requests */}
                   <div className="rounded-2xl bg-white border border-[#E5E0F0] p-6 space-y-4">
                     <h2 className="font-display font-semibold text-base text-[#130724]">
-                      Demandes de démonstration & contacts ({data.contactRequests.length})
+                      Demandes de contact ({data.contactRequests.length})
                     </h2>
                     {data.contactRequests.length === 0 ? (
                       <p className="text-xs text-[#5C5470]">Aucune demande reçue pour le moment.</p>
@@ -710,7 +710,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                       {data.users.map((u) => (
                         <tr key={u.id}>
                           <td className="py-3 px-4 font-medium text-[#130724]">
-                            {u.fullName} {u.isDemo ? <span className="text-xs text-[#5C5470]">(Démo)</span> : null}
+                            {u.fullName}
                           </td>
                           <td className="py-3 px-4 text-xs text-[#5C5470]">{u.email}</td>
                           <td className="py-3 px-4">

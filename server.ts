@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import dotenv from 'dotenv';
@@ -22,7 +23,14 @@ import {
   users,
 } from './src/db/schema.ts';
 import { ensureSeeded } from './src/db/seed.ts';
-import { AuthRequest, requireAuth, requireRole, signDemoToken } from './src/middleware/auth.ts';
+import {
+  AuthRequest,
+  hashPassword,
+  requireAuth,
+  requireRole,
+  signSessionToken,
+  verifyPassword,
+} from './src/middleware/auth.ts';
 import {
   computeRemainingSeconds,
   computeSubmissionTotals,
@@ -265,23 +273,115 @@ app.post('/api/contact', async (req, res) => {
 });
 
 // ============================================================================
-// AUTHENTICATION (FIREBASE + DEMO SANDBOX)
+// AUTHENTICATION (FIREBASE + EMAIL/PASSWORD)
 // ============================================================================
+
+app.get('/api/auth/bootstrap-status', async (_req, res) => {
+  try {
+    const admins = await db.select({ id: users.id }).from(users).where(eq(users.role, 'admin'));
+    res.json({ hasAdmin: admins.length > 0 });
+  } catch (err) {
+    console.error('Bootstrap status error:', err);
+    res.status(500).json({ error: 'Erreur de vérification du statut administrateur.' });
+  }
+});
 
 app.post('/api/auth/session', requireAuth, (req: AuthRequest, res) => {
   res.json({ user: req.authUser });
 });
 
-app.post('/api/auth/demo-login', async (req, res) => {
+app.post('/api/auth/register', async (req, res) => {
   try {
-    const role = req.body?.role === 'admin' ? 'admin' : 'teacher';
-    const uid = role === 'admin' ? 'demo-admin-uid' : 'demo-teacher-uid';
-    const found = await db.select().from(users).where(eq(users.uid, uid));
-    if (found.length === 0) {
-      return res.status(404).json({ error: 'Compte de démonstration introuvable.' });
+    const { fullName, email, password, schoolId } = req.body || {};
+    const cleanName = String(fullName || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const rawPassword = String(password || '');
+
+    if (cleanName.length < 2) {
+      return res.status(400).json({ error: 'Veuillez renseigner votre nom complet (au moins 2 caractères).' });
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Adresse email invalide.' });
+    }
+    if (rawPassword.length < 6) {
+      return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères.' });
+    }
+
+    const existing = await db.select().from(users).where(eq(users.email, cleanEmail));
+    if (existing.length > 0) {
+      return res.status(409).json({ error: 'Un compte existe déjà avec cette adresse email.' });
+    }
+
+    const existingAdmins = await db.select({ id: users.id }).from(users).where(eq(users.role, 'admin'));
+    const role: 'admin' | 'teacher' =
+      existingAdmins.length === 0 || cleanEmail === 'dnikemc@gmail.com' ? 'admin' : 'teacher';
+
+    const parsedSchoolId = schoolId ? Number(schoolId) : null;
+    const uid = `oem_${crypto.randomUUID()}`;
+    const [created] = await db
+      .insert(users)
+      .values({
+        uid,
+        email: cleanEmail,
+        fullName: cleanName,
+        passwordHash: hashPassword(rawPassword),
+        role,
+        schoolId: parsedSchoolId && Number.isFinite(parsedSchoolId) ? parsedSchoolId : null,
+        isActive: true,
+        isDemo: false,
+      })
+      .returning();
+
+    const token = signSessionToken(created.uid, role);
+    await logActivity({
+      actorUid: created.uid,
+      actorName: created.fullName,
+      action: 'Création de compte',
+      targetType: 'Utilisateur',
+      targetLabel: `${created.email} (${role})`,
+      isDemo: false,
+    });
+
+    res.status(201).json({
+      token,
+      user: {
+        id: created.id,
+        uid: created.uid,
+        email: created.email,
+        fullName: created.fullName,
+        role,
+        schoolId: created.schoolId,
+        isDemo: false,
+      },
+    });
+  } catch (err) {
+    console.error('Register error:', err);
+    res.status(500).json({ error: 'Impossible de créer le compte.' });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const rawPassword = String(req.body?.password || '');
+
+    if (!cleanEmail || !rawPassword) {
+      return res.status(400).json({ error: 'Email et mot de passe requis.' });
+    }
+
+    const found = await db.select().from(users).where(eq(users.email, cleanEmail));
+    if (found.length === 0 || !found[0].passwordHash || !verifyPassword(rawPassword, found[0].passwordHash)) {
+      return res.status(401).json({ error: 'Identifiants incorrects.' });
+    }
+
     const u = found[0];
-    const token = signDemoToken(u.uid, role);
+    if (!u.isActive) {
+      return res.status(403).json({ error: 'Ce compte a été désactivé par un administrateur.' });
+    }
+
+    const role: 'admin' | 'teacher' = u.role === 'admin' ? 'admin' : 'teacher';
+    const token = signSessionToken(u.uid, role);
+
     res.json({
       token,
       user: {
@@ -289,14 +389,14 @@ app.post('/api/auth/demo-login', async (req, res) => {
         uid: u.uid,
         email: u.email,
         fullName: u.fullName,
-        role: u.role === 'admin' ? 'admin' : 'teacher',
+        role,
         schoolId: u.schoolId,
-        isDemo: true,
+        isDemo: false,
       },
     });
   } catch (err) {
-    console.error('Demo login error:', err);
-    res.status(500).json({ error: 'Impossible d’ouvrir la session de démonstration.' });
+    console.error('Login error:', err);
+    res.status(500).json({ error: 'Erreur lors de la connexion.' });
   }
 });
 
@@ -306,7 +406,7 @@ app.post('/api/auth/demo-login', async (req, res) => {
 
 app.get('/api/public/exams/:shareCode', async (req, res) => {
   try {
-    const shareCode = req.params.shareCode.trim();
+    const shareCode = req.params.shareCode.trim().toUpperCase();
     const found = await db.select().from(exams).where(eq(exams.shareCode, shareCode));
     if (found.length === 0) {
       return res.status(404).json({ error: 'Examen introuvable pour ce code.' });
@@ -362,7 +462,7 @@ app.get('/api/public/exams/:shareCode', async (req, res) => {
 
 app.post('/api/public/exams/:shareCode/start', async (req, res) => {
   try {
-    const shareCode = req.params.shareCode.trim();
+    const shareCode = req.params.shareCode.trim().toUpperCase();
     const { firstName, lastName, schoolId, classId, deviceToken, recoveryTrackingCode } = req.body || {};
 
     const foundExams = await db.select().from(exams).where(eq(exams.shareCode, shareCode));
@@ -1621,6 +1721,8 @@ app.patch('/api/admin/future-modules/:id', requireAuth, requireRole('admin'), as
 // ============================================================================
 
 async function startServer() {
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
@@ -1628,14 +1730,43 @@ async function startServer() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
+    const disableHmr = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        ...(disableHmr ? { hmr: false, ws: false } : { ws: { server: httpServer } }),
+      },
+      plugins: disableHmr
+        ? [
+            {
+              name: 'disable-vite-client-ws',
+              transform(code, id) {
+                if (id.replace(/\\/g, '/').endsWith('/vite/dist/client/client.mjs')) {
+                  return code.replace(
+                    'const createWebSocketModuleRunnerTransport = (options) => {',
+                    `const createWebSocketModuleRunnerTransport = (_options) => ({
+\tasync connect({ onMessage }) {
+\t\tonMessage({ type: "custom", event: "vite:ws:connect", data: {} });
+\t\tonMessage({ type: "connected" });
+\t},
+\tdisconnect() {},
+\tsend() {}
+});
+const _unusedCreateWebSocketModuleRunnerTransport = (options) => {`,
+                  );
+                }
+                return null;
+              },
+            },
+          ]
+        : [],
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`OEM Platform listening on http://0.0.0.0:${PORT}`);
   });
 }

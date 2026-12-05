@@ -1,47 +1,138 @@
-import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, GraduationCap, Shield, UserCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, Shield, UserCheck } from 'lucide-react';
 import { BrandLogo } from '../context/BrandContext';
 import { useAuth } from '../context/AuthContext';
+import { School } from '../types/oem';
 
 interface LoginPortalProps {
+  initialMode?: 'login' | 'register';
   onNavigate: (path: string) => void;
 }
 
-export const LoginPortal: React.FC<LoginPortalProps> = ({ onNavigate }) => {
-  const { user, authenticating, authError, signInWithGoogle, signInDemo, logout } = useAuth();
-  const [examCode, setExamCode] = useState('MATH-TSE-2026');
-  const [trackingCode, setTrackingCode] = useState('');
+export const LoginPortal: React.FC<LoginPortalProps> = ({
+  initialMode = 'login',
+  onNavigate,
+}) => {
+  const {
+    user,
+    authenticating,
+    authError,
+    clearAuthError,
+    signInWithGoogle,
+    signInWithEmail,
+    registerAccount,
+    logout,
+  } = useAuth();
+
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+  const [schools, setSchools] = useState<School[]>([]);
+  const [hasAdmin, setHasAdmin] = useState<boolean>(true);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  // Login form
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+
+  // Register form
+  const [fullName, setFullName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [schoolId, setSchoolId] = useState<string>('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regConfirm, setRegConfirm] = useState('');
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
+    fetch('/api/public/overview')
+      .then(async (r) => {
+        const ct = r.headers.get('content-type') || '';
+        if (!r.ok || !ct.includes('application/json')) return null;
+        return r.json();
+      })
+      .then((data) => {
+        if (data?.schools) setSchools(data.schools);
+      })
+      .catch(() => {});
+
+    fetch('/api/auth/bootstrap-status')
+      .then(async (r) => {
+        const ct = r.headers.get('content-type') || '';
+        if (!r.ok || !ct.includes('application/json')) return null;
+        return r.json();
+      })
+      .then((data) => {
+        if (typeof data?.hasAdmin === 'boolean') {
+          setHasAdmin(data.hasAdmin);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const switchMode = (next: 'login' | 'register') => {
+    setMode(next);
+    setLocalError(null);
+    clearAuthError();
+  };
 
   const handleGoogleLogin = async () => {
+    setLocalError(null);
     const logged = await signInWithGoogle();
     if (logged) {
       onNavigate(logged.role === 'admin' ? '/admin' : '/enseignant');
     }
   };
 
-  const handleDemoLogin = async (role: 'admin' | 'teacher') => {
-    const logged = await signInDemo(role);
+  const handleEmailLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    if (!loginEmail.trim() || !loginPassword) {
+      setLocalError('Veuillez saisir votre adresse email et votre mot de passe.');
+      return;
+    }
+    const logged = await signInWithEmail(loginEmail.trim(), loginPassword);
     if (logged) {
-      onNavigate(role === 'admin' ? '/admin' : '/enseignant');
+      onNavigate(logged.role === 'admin' ? '/admin' : '/enseignant');
     }
   };
 
-  const handleOpenExam = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!examCode.trim()) return;
-    onNavigate(`/exam/${encodeURIComponent(examCode.trim())}`);
+    setLocalError(null);
+    if (fullName.trim().length < 2) {
+      setLocalError('Veuillez saisir votre nom complet.');
+      return;
+    }
+    if (!regEmail.trim()) {
+      setLocalError('Veuillez saisir votre adresse email.');
+      return;
+    }
+    if (regPassword.length < 6) {
+      setLocalError('Le mot de passe doit contenir au moins 6 caractères.');
+      return;
+    }
+    if (regPassword !== regConfirm) {
+      setLocalError('Les deux mots de passe ne correspondent pas.');
+      return;
+    }
+    const logged = await registerAccount({
+      fullName: fullName.trim(),
+      email: regEmail.trim(),
+      password: regPassword,
+      schoolId: schoolId ? Number(schoolId) : null,
+    });
+    if (logged) {
+      onNavigate(logged.role === 'admin' ? '/admin' : '/enseignant');
+    }
   };
 
-  const handleOpenResult = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!trackingCode.trim()) return;
-    onNavigate(`/resultats/${encodeURIComponent(trackingCode.trim().toUpperCase())}`);
-  };
+  const displayError = localError || authError;
 
   return (
     <div className="min-h-screen bg-[#FAF9FC] flex flex-col">
       <header className="bg-white border-b border-[#E5E0F0]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
           <button type="button" onClick={() => onNavigate('/')} className="cursor-pointer">
             <BrandLogo surface="light" />
           </button>
@@ -51,107 +142,37 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({ onNavigate }) => {
             className="inline-flex items-center gap-2 text-sm font-medium text-[#5C5470] hover:text-[#3B0F70] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            Retour à l'accueil
+            Retour à l&apos;accueil
           </button>
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-12">
-        <div className="max-w-2xl mb-10">
-          <h1 className="font-display font-bold text-3xl text-[#130724]">Accéder à votre espace OEM</h1>
-          <p className="mt-2 text-sm sm:text-base text-[#5C5470]">
-            Les élèves participent sans compte avec leur code d’examen. Les enseignants et administrateurs se connectent de manière sécurisée.
-          </p>
-        </div>
-
-        <div className="grid lg:grid-cols-12 gap-8 items-start">
-          {/* Student Access */}
-          <div className="lg:col-span-5 rounded-2xl bg-white border border-[#E5E0F0] p-6 sm:p-8 space-y-6">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-[#F4F1FA] flex items-center justify-center text-[#3B0F70]">
-                <GraduationCap className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="font-display font-semibold text-lg text-[#130724]">Espace Élève</h2>
-                <p className="text-xs text-[#5C5470]">Aucun compte requis · Accès direct par code</p>
-              </div>
-            </div>
-
-            <form onSubmit={handleOpenExam} className="space-y-3">
-              <label htmlFor="portal-exam-code" className="block text-xs font-medium text-[#161124]">
-                Code de l'examen
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id="portal-exam-code"
-                  type="text"
-                  value={examCode}
-                  onChange={(e) => setExamCode(e.target.value)}
-                  placeholder="Ex. MATH-TSE-2026"
-                  className="flex-1 px-3.5 py-2.5 rounded-lg border border-[#E5E0F0] font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#3B0F70]/30"
-                />
-                <button
-                  type="submit"
-                  className="px-4 py-2.5 rounded-lg bg-[#D4AF37] text-[#130724] font-semibold text-sm hover:bg-[#E5C454] whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Participer
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('/examens')}
-                className="text-xs font-medium text-[#3B0F70] hover:underline cursor-pointer"
-              >
-                Voir toutes les épreuves de démonstration disponibles
-              </button>
-            </form>
-
-            <div className="pt-5 border-t border-[#E5E0F0]">
-              <form onSubmit={handleOpenResult} className="space-y-3">
-                <label htmlFor="portal-tracking-code" className="block text-xs font-medium text-[#161124]">
-                  Consulter ma copie / mes résultats (code de suivi)
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id="portal-tracking-code"
-                    type="text"
-                    value={trackingCode}
-                    onChange={(e) => setTrackingCode(e.target.value)}
-                    placeholder="Ex. OEM-2026-841A"
-                    className="flex-1 px-3.5 py-2.5 rounded-lg border border-[#E5E0F0] font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#3B0F70]/30"
-                  />
-                  <button
-                    type="submit"
-                    className="px-4 py-2.5 rounded-lg border border-[#E5E0F0] text-[#161124] font-medium text-sm hover:bg-[#FAF9FC] whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Vérifier
-                  </button>
-                </div>
-              </form>
+      <main className="flex-1 max-w-xl w-full mx-auto px-4 sm:px-6 py-12">
+        <div className="rounded-xl bg-white border border-[#E5E0F0] shadow-sm overflow-hidden">
+          <div className="bg-[#3B0F70] text-white px-6 py-4 flex items-center gap-3">
+            <Shield className="w-5 h-5 text-[#D4AF37] shrink-0" />
+            <div>
+              <h1 className="font-display font-bold text-lg">
+                Espace Enseignant & Administration
+              </h1>
+              <p className="text-xs text-violet-100/80">
+                Connexion sécurisée à votre espace OEM
+              </p>
             </div>
           </div>
 
-          {/* Teacher & Admin Auth */}
-          <div className="lg:col-span-7 rounded-2xl bg-white border border-[#E5E0F0] p-6 sm:p-8 space-y-6">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-[#3B0F70] flex items-center justify-center text-white">
-                <Shield className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="font-display font-semibold text-lg text-[#130724]">
-                  Espace Enseignant & Administration Générale
-                </h2>
-                <p className="text-xs text-[#5C5470]">Authentification sécurisée avec gestion des rôles</p>
-              </div>
-            </div>
-
+          <div className="p-6 sm:p-8 space-y-6">
             {user ? (
               <div className="rounded-xl bg-[#F4F1FA] border border-[#E5E0F0] p-5 space-y-4">
                 <div className="flex items-center justify-between gap-4">
                   <div>
-                    <p className="text-xs text-[#5C5470]">Session active {user.isDemo ? '· Mode Démonstration' : ''}</p>
-                    <p className="font-display font-semibold text-base text-[#130724]">{user.fullName}</p>
-                    <p className="text-xs text-[#5C5470]">{user.email} · Rôle : {user.role === 'admin' ? 'Administrateur général' : 'Enseignant'}</p>
+                    <p className="text-xs text-[#5C5470]">Session active</p>
+                    <p className="font-display font-semibold text-base text-[#130724]">
+                      {user.fullName}
+                    </p>
+                    <p className="text-xs text-[#5C5470]">
+                      {user.email} · {user.role === 'admin' ? 'Administrateur général' : 'Enseignant'}
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -167,7 +188,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({ onNavigate }) => {
                     onClick={() => onNavigate('/enseignant')}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#3B0F70] text-white text-sm font-medium hover:bg-[#5B21B6] cursor-pointer"
                   >
-                    Ouvrir l'Espace Enseignant
+                    Ouvrir l&apos;Espace Enseignant
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   {user.role === 'admin' && (
@@ -176,7 +197,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({ onNavigate }) => {
                       onClick={() => onNavigate('/admin')}
                       className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#130724] text-white text-sm font-medium hover:bg-[#2A144A] cursor-pointer"
                     >
-                      Ouvrir l'Administration Générale
+                      Ouvrir l&apos;Administration
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   )}
@@ -184,53 +205,190 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({ onNavigate }) => {
               </div>
             ) : (
               <>
-                <div>
+                <div className="grid grid-cols-2 p-1 bg-[#FAF9FC] border border-[#E5E0F0] rounded-lg">
                   <button
                     type="button"
-                    disabled={authenticating}
-                    onClick={handleGoogleLogin}
-                    className="w-full py-3 px-4 rounded-xl bg-[#3B0F70] text-white font-medium text-sm hover:bg-[#5B21B6] disabled:opacity-60 transition-colors flex items-center justify-center gap-2.5 cursor-pointer"
+                    onClick={() => switchMode('login')}
+                    className={`py-2 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                      mode === 'login'
+                        ? 'bg-white text-[#3B0F70] shadow-sm'
+                        : 'text-[#5C5470] hover:text-[#130724]'
+                    }`}
                   >
-                    <UserCheck className="w-4 h-4" />
-                    {authenticating ? 'Connexion en cours...' : 'Se connecter avec Google (Compte officiel)'}
+                    Se connecter
                   </button>
-                  <p className="mt-2 text-xs text-[#5C5470]">
-                    Utilisez votre compte Google institutionnel ou personnel autorisé pour accéder à vos examens et établissements.
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => switchMode('register')}
+                    className={`py-2 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                      mode === 'register'
+                        ? 'bg-white text-[#3B0F70] shadow-sm'
+                        : 'text-[#5C5470] hover:text-[#130724]'
+                    }`}
+                  >
+                    Créer un compte
+                  </button>
                 </div>
 
-                {authError && (
+                {displayError && (
                   <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                    {authError}
+                    {displayError}
                   </div>
                 )}
 
-                <div className="pt-6 border-t border-[#E5E0F0]">
-                  <p className="text-xs font-medium text-[#130724] mb-1">
-                    Environnement de test et de démonstration
-                  </p>
-                  <p className="text-xs text-[#5C5470] mb-4">
-                    Explorez immédiatement les fonctionnalités complètes avec les données de démonstration identifiées.
-                  </p>
-                  <div className="grid sm:grid-cols-2 gap-3">
+                {mode === 'login' ? (
+                  <form onSubmit={handleEmailLogin} className="space-y-4">
+                    <div>
+                      <label htmlFor="login-email" className="block text-xs font-medium text-[#161124] mb-1.5">
+                        Adresse email
+                      </label>
+                      <input
+                        id="login-email"
+                        type="email"
+                        required
+                        value={loginEmail}
+                        onChange={(e) => setLoginEmail(e.target.value)}
+                        placeholder="enseignant@etablissement.ml"
+                        className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E0F0] text-sm focus:outline-none focus:ring-2 focus:ring-[#3B0F70]/30"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="login-password" className="block text-xs font-medium text-[#161124] mb-1.5">
+                        Mot de passe
+                      </label>
+                      <input
+                        id="login-password"
+                        type="password"
+                        required
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="Votre mot de passe"
+                        className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E0F0] text-sm focus:outline-none focus:ring-2 focus:ring-[#3B0F70]/30"
+                      />
+                    </div>
                     <button
-                      type="button"
+                      type="submit"
                       disabled={authenticating}
-                      onClick={() => handleDemoLogin('teacher')}
-                      className="py-2.5 px-4 rounded-lg border border-[#3B0F70]/30 bg-[#F4F1FA] text-[#3B0F70] text-sm font-medium hover:bg-[#EAE3F7] transition-colors cursor-pointer"
+                      className="w-full py-2.5 px-4 rounded-lg bg-[#3B0F70] text-white font-semibold text-sm hover:bg-[#5B21B6] disabled:opacity-60 transition-colors cursor-pointer"
                     >
-                      Démo Enseignant
+                      {authenticating ? 'Connexion en cours...' : 'Se connecter'}
                     </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleRegister} className="space-y-4">
+                    {!hasAdmin && (
+                      <div className="p-3 rounded-lg bg-[#F4F1FA] border border-[#3B0F70]/25 text-xs text-[#3B0F70]">
+                        Aucun administrateur n&apos;est encore enregistré : ce premier compte recevra automatiquement les droits d&apos;administration générale.
+                      </div>
+                    )}
+                    <div>
+                      <label htmlFor="reg-name" className="block text-xs font-medium text-[#161124] mb-1.5">
+                        Nom complet *
+                      </label>
+                      <input
+                        id="reg-name"
+                        type="text"
+                        required
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Ex. Fatoumata Traoré"
+                        className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E0F0] text-sm focus:outline-none focus:ring-2 focus:ring-[#3B0F70]/30"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="reg-email" className="block text-xs font-medium text-[#161124] mb-1.5">
+                        Adresse email *
+                      </label>
+                      <input
+                        id="reg-email"
+                        type="email"
+                        required
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        placeholder="nom@etablissement.ml"
+                        className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E0F0] text-sm focus:outline-none focus:ring-2 focus:ring-[#3B0F70]/30"
+                      />
+                    </div>
+                    {schools.length > 0 && (
+                      <div>
+                        <label htmlFor="reg-school" className="block text-xs font-medium text-[#161124] mb-1.5">
+                          Établissement (optionnel)
+                        </label>
+                        <select
+                          id="reg-school"
+                          value={schoolId}
+                          onChange={(e) => setSchoolId(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E0F0] bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#3B0F70]/30"
+                        >
+                          <option value="">Sélectionner un établissement</option>
+                          {schools.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.city})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div>
+                        <label htmlFor="reg-password" className="block text-xs font-medium text-[#161124] mb-1.5">
+                          Mot de passe *
+                        </label>
+                        <input
+                          id="reg-password"
+                          type="password"
+                          required
+                          minLength={6}
+                          value={regPassword}
+                          onChange={(e) => setRegPassword(e.target.value)}
+                          placeholder="6 caractères min."
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E0F0] text-sm focus:outline-none focus:ring-2 focus:ring-[#3B0F70]/30"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="reg-confirm" className="block text-xs font-medium text-[#161124] mb-1.5">
+                          Confirmation *
+                        </label>
+                        <input
+                          id="reg-confirm"
+                          type="password"
+                          required
+                          minLength={6}
+                          value={regConfirm}
+                          onChange={(e) => setRegConfirm(e.target.value)}
+                          placeholder="Répéter le mot de passe"
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E0F0] text-sm focus:outline-none focus:ring-2 focus:ring-[#3B0F70]/30"
+                        />
+                      </div>
+                    </div>
                     <button
-                      type="button"
+                      type="submit"
                       disabled={authenticating}
-                      onClick={() => handleDemoLogin('admin')}
-                      className="py-2.5 px-4 rounded-lg border border-[#130724]/25 bg-white text-[#130724] text-sm font-medium hover:bg-[#FAF9FC] transition-colors cursor-pointer"
+                      className="w-full py-2.5 px-4 rounded-lg bg-[#5B21B6] text-white font-semibold text-sm hover:bg-[#3B0F70] disabled:opacity-60 transition-colors cursor-pointer"
                     >
-                      Démo Administrateur
+                      {authenticating ? 'Création en cours...' : 'Créer mon compte'}
                     </button>
+                  </form>
+                )}
+
+                <div className="relative py-1">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-[#E5E0F0]" />
+                  </div>
+                  <div className="relative flex justify-center text-xs">
+                    <span className="bg-white px-3 text-[#5C5470]">ou</span>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  disabled={authenticating}
+                  onClick={handleGoogleLogin}
+                  className="w-full py-2.5 px-4 rounded-lg border border-[#E5E0F0] bg-white text-[#161124] font-medium text-sm hover:bg-[#FAF9FC] disabled:opacity-60 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <UserCheck className="w-4 h-4 text-[#3B0F70]" />
+                  Continuer avec Google
+                </button>
               </>
             )}
           </div>

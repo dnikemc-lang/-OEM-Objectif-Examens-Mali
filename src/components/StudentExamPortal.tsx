@@ -184,6 +184,10 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
 
     fetch(`/api/public/exams/${encodeURIComponent(initialShareCode)}`)
       .then(async (r) => {
+        const ct = r.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) {
+          throw new Error('Serveur d’examen inaccessible depuis cet aperçu statique.');
+        }
         const data = await r.json();
         if (!r.ok) throw new Error(data.error || 'Examen introuvable.');
         return data as LoadedExamPayload;
@@ -217,6 +221,10 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
     setResultDetail(null);
     try {
       const resp = await fetch(`/api/public/results/${encodeURIComponent(code.trim().toUpperCase())}`);
+      const ct = resp.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        throw new Error('Service de consultation indisponible depuis un aperçu statique.');
+      }
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Résultat introuvable.');
       setResultDetail(data);
@@ -547,7 +555,7 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
                   Espace Élève — Examens & Résultats
                 </h1>
                 <p className="mt-1.5 text-sm text-[#5C5470]">
-                  Saisissez le code fourni par votre enseignant ou sélectionnez une épreuve de démonstration ouverte.
+                  Saisissez le code fourni par votre enseignant ou sélectionnez une épreuve publiée.
                 </p>
               </div>
               <button
@@ -563,7 +571,7 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (manualCode.trim()) onNavigate(`/exam/${encodeURIComponent(manualCode.trim())}`);
+                if (manualCode.trim()) onNavigate(`/exam/${encodeURIComponent(manualCode.trim().toUpperCase())}`);
               }}
               className="rounded-xl bg-white border border-[#E5E0F0] p-5 flex flex-col sm:flex-row gap-3 items-stretch sm:items-end"
             >
@@ -576,7 +584,7 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
                   type="text"
                   value={manualCode}
                   onChange={(e) => setManualCode(e.target.value)}
-                  placeholder="Ex. MATH-TSE-2026"
+                  placeholder="Ex. OEM-A4F2B1"
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E0F0] font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#3B0F70]/30"
                 />
               </div>
@@ -592,41 +600,47 @@ export const StudentExamPortal: React.FC<StudentExamPortalProps> = ({
               <h2 className="font-display font-semibold text-lg text-[#130724] mb-4">
                 Épreuves ouvertes ({catalogExams.length})
               </h2>
-              <div className="grid md:grid-cols-2 gap-5">
-                {catalogExams.map((ex) => {
-                  const school = catalogSchools.find((s) => s.id === ex.schoolId);
-                  const cls = catalogClasses.find((c) => c.id === ex.classId);
-                  return (
-                    <div key={ex.id} className="rounded-xl bg-white border border-[#E5E0F0] p-6 flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center gap-2 text-xs text-[#5C5470] font-mono">
-                          <span>{ex.shareCode}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{ex.durationMinutes} min</span>
-                          <span aria-hidden="true">·</span>
-                          <span>Coef. {ex.coefficient}</span>
+              {catalogExams.length === 0 ? (
+                <div className="rounded-xl bg-white border border-[#E5E0F0] p-8 text-center text-sm text-[#5C5470]">
+                  Aucun examen publié n’est ouvert pour le moment. Saisissez le code communiqué par votre enseignant ci-dessus dès son ouverture.
+                </div>
+              ) : (
+                <div className="grid md:grid-cols-2 gap-5">
+                  {catalogExams.map((ex) => {
+                    const school = catalogSchools.find((s) => s.id === ex.schoolId);
+                    const cls = catalogClasses.find((c) => c.id === ex.classId);
+                    return (
+                      <div key={ex.id} className="rounded-xl bg-white border border-[#E5E0F0] p-6 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center gap-2 text-xs text-[#5C5470] font-mono">
+                            <span>{ex.shareCode}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{ex.durationMinutes} min</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Coef. {ex.coefficient}</span>
+                          </div>
+                          <h3 className="mt-2 font-display font-semibold text-lg text-[#130724]">{ex.title}</h3>
+                          <p className="mt-1.5 text-sm text-[#5C5470] line-clamp-2">{ex.description}</p>
+                          <div className="mt-4 text-xs text-[#5C5470]">
+                            {school?.name || 'Établissement'} · {cls?.name || 'Classe'}
+                          </div>
                         </div>
-                        <h3 className="mt-2 font-display font-semibold text-lg text-[#130724]">{ex.title}</h3>
-                        <p className="mt-1.5 text-sm text-[#5C5470] line-clamp-2">{ex.description}</p>
-                        <div className="mt-4 text-xs text-[#5C5470]">
-                          {school?.name || 'Établissement'} · {cls?.name || 'Classe'}
+                        <div className="mt-5 pt-4 border-t border-[#E5E0F0] flex items-center justify-between">
+                          <span className="text-xs font-mono text-[#3B0F70]">Barème : {ex.totalPoints} pts</span>
+                          <button
+                            type="button"
+                            onClick={() => onNavigate(`/exam/${encodeURIComponent(ex.shareCode)}`)}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#3B0F70] text-white text-xs font-medium hover:bg-[#5B21B6] cursor-pointer"
+                          >
+                            Participer
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
-                      <div className="mt-5 pt-4 border-t border-[#E5E0F0] flex items-center justify-between">
-                        <span className="text-xs font-mono text-[#3B0F70]">Barème : {ex.totalPoints} pts</span>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate(`/exam/${encodeURIComponent(ex.shareCode)}`)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#3B0F70] text-white text-xs font-medium hover:bg-[#5B21B6] cursor-pointer"
-                        >
-                          Participer
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

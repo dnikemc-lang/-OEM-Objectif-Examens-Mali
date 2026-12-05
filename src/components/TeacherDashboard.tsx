@@ -427,7 +427,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }
               <BrandLogo surface="light" />
             </button>
             <span className="hidden md:inline text-xs text-[#5C5470]">
-              Espace Enseignant {user?.isDemo ? '· Mode Démonstration' : ''}
+              Espace Enseignant
             </span>
           </div>
 

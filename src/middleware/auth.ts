@@ -5,7 +5,10 @@ import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
 import { users } from '../db/schema.ts';
 
-const DEMO_SECRET = process.env.DEMO_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  process.env.DEMO_SESSION_SECRET ||
+  crypto.randomBytes(32).toString('hex');
 
 export interface AuthenticatedUser {
   id: number;
@@ -21,36 +24,55 @@ export interface AuthRequest extends Request {
   authUser?: AuthenticatedUser;
 }
 
-interface DemoPayload {
+interface SessionPayload {
   uid: string;
   role: 'admin' | 'teacher';
   exp: number;
 }
 
-export function signDemoToken(uid: string, role: 'admin' | 'teacher'): string {
-  const payload: DemoPayload = {
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string | null | undefined): boolean {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, expectedHex] = storedHash.split(':');
+  if (!salt || !expectedHex) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+export function signSessionToken(uid: string, role: 'admin' | 'teacher'): string {
+  const payload: SessionPayload = {
     uid,
     role,
     exp: Date.now() + 12 * 60 * 60 * 1000,
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const sig = crypto.createHmac('sha256', DEMO_SECRET).update(encoded).digest('base64url');
-  return `demo.${encoded}.${sig}`;
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  return `oem.${encoded}.${sig}`;
 }
 
-export function verifyDemoToken(token: string): DemoPayload | null {
-  if (!token.startsWith('demo.')) return null;
+export function verifySessionToken(token: string): SessionPayload | null {
+  if (!token.startsWith('oem.')) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [, encoded, sig] = parts;
-  const expectedSig = crypto.createHmac('sha256', DEMO_SECRET).update(encoded).digest('base64url');
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
   const sigBuf = Buffer.from(sig);
   const expBuf = Buffer.from(expectedSig);
   if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
     return null;
   }
   try {
-    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as DemoPayload;
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
     if (!payload.uid || !payload.exp || payload.exp < Date.now()) {
       return null;
     }
@@ -74,24 +96,20 @@ async function getOrCreateFirebaseUser(uid: string, email: string, fullName: str
       fullName: u.fullName,
       role: u.role === 'admin' ? 'admin' : 'teacher',
       schoolId: u.schoolId,
-      isDemo: u.isDemo,
+      isDemo: false,
     };
   }
 
-  const allNonDemoAdmins = await db
-    .select()
-    .from(users)
-    .where(eq(users.isDemo, false));
-
+  const allAdmins = await db.select().from(users).where(eq(users.role, 'admin'));
   const isInitialAdmin =
     email.toLowerCase() === 'dnikemc@gmail.com' ||
-    allNonDemoAdmins.filter((u) => u.role === 'admin').length === 0;
+    allAdmins.filter((u) => !u.isDemo).length === 0;
 
   const inserted = await db
     .insert(users)
     .values({
       uid,
-      email,
+      email: email.toLowerCase(),
       fullName: fullName || email.split('@')[0],
       role: isInitialAdmin ? 'admin' : 'teacher',
       isActive: true,
@@ -99,7 +117,7 @@ async function getOrCreateFirebaseUser(uid: string, email: string, fullName: str
     })
     .onConflictDoUpdate({
       target: users.uid,
-      set: { email },
+      set: { email: email.toLowerCase() },
     })
     .returning();
 
@@ -111,7 +129,7 @@ async function getOrCreateFirebaseUser(uid: string, email: string, fullName: str
     fullName: u.fullName,
     role: u.role === 'admin' ? 'admin' : 'teacher',
     schoolId: u.schoolId,
-    isDemo: u.isDemo,
+    isDemo: false,
   };
 }
 
@@ -123,13 +141,13 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
 
   const token = authHeader.slice('Bearer '.length).trim();
 
-  // 1. Check signed Demo token
-  const demoPayload = verifyDemoToken(token);
-  if (demoPayload) {
+  // 1. Check signed OEM session token (email/password accounts)
+  const sessionPayload = verifySessionToken(token);
+  if (sessionPayload) {
     try {
-      const found = await db.select().from(users).where(eq(users.uid, demoPayload.uid));
-      if (found.length === 0 || !found[0].isDemo || !found[0].isActive) {
-        return res.status(401).json({ error: 'Session de démonstration invalide.' });
+      const found = await db.select().from(users).where(eq(users.uid, sessionPayload.uid));
+      if (found.length === 0 || !found[0].isActive) {
+        return res.status(401).json({ error: 'Session invalide ou compte désactivé.' });
       }
       const u = found[0];
       req.authUser = {
@@ -139,16 +157,16 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
         fullName: u.fullName,
         role: u.role === 'admin' ? 'admin' : 'teacher',
         schoolId: u.schoolId,
-        isDemo: true,
+        isDemo: false,
       };
       return next();
     } catch (err) {
-      console.error('Demo auth lookup error:', err);
+      console.error('Session auth lookup error:', err);
       return res.status(500).json({ error: 'Erreur de vérification de session.' });
     }
   }
 
-  // 2. Verify Firebase ID Token
+  // 2. Verify Firebase ID Token (Google Sign-In)
   try {
     const decoded = await adminAuth.verifyIdToken(token);
     const userRecord = await getOrCreateFirebaseUser(

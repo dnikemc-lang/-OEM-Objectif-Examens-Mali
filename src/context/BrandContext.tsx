@@ -61,7 +61,8 @@ export const BrandProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const refreshBrand = useCallback(async () => {
     try {
       const resp = await fetch('/api/brand');
-      if (resp.ok) {
+      const ct = resp.headers.get('content-type') || '';
+      if (resp.ok && ct.includes('application/json')) {
         const data = (await resp.json()) as BrandSettings | null;
         if (data) {
           setBrand(data);
@@ -69,7 +70,7 @@ export const BrandProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
     } catch {
-      // Keep defaults on transient network issues
+      // Keep defaults on static hosting or transient network issues
     } finally {
       setLoading(false);
     }
@@ -135,11 +136,12 @@ export const BrandLogo: React.FC<{
       )}
       {!compact && (
         <span
-          className={`font-display font-bold tracking-tight whitespace-nowrap shrink-0 text-base sm:text-lg ${
+          className={`font-display font-bold tracking-tight whitespace-nowrap shrink-0 text-sm sm:text-lg ${
             isDarkSurface ? 'text-white' : 'text-[#130724]'
           }`}
         >
-          Objectif Examens Mali
+          <span className="sm:hidden">OEM Mali</span>
+          <span className="hidden sm:inline">Objectif Examens Mali</span>
         </span>
       )}
     </span>

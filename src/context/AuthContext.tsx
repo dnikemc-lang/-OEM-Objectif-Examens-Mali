@@ -3,13 +3,22 @@ import { signInWithPopup, signOut } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
 import { AuthUser } from '../types/oem';
 
+interface RegisterParams {
+  fullName: string;
+  email: string;
+  password: string;
+  schoolId?: number | null;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   token: string | null;
   authenticating: boolean;
   authError: string | null;
+  clearAuthError: () => void;
   signInWithGoogle: () => Promise<AuthUser | null>;
-  signInDemo: (role: 'admin' | 'teacher') => Promise<AuthUser | null>;
+  signInWithEmail: (email: string, password: string) => Promise<AuthUser | null>;
+  registerAccount: (params: RegisterParams) => Promise<AuthUser | null>;
   logout: () => Promise<void>;
   authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }
@@ -19,11 +28,21 @@ const AuthContext = createContext<AuthContextValue>({
   token: null,
   authenticating: false,
   authError: null,
+  clearAuthError: () => {},
   signInWithGoogle: async () => null,
-  signInDemo: async () => null,
+  signInWithEmail: async () => null,
+  registerAccount: async () => null,
   logout: async () => {},
   authFetch: fetch,
 });
+
+async function safeReadJson(resp: Response): Promise<any> {
+  const ct = resp.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) {
+    return null;
+  }
+  return resp.json().catch(() => null);
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -31,7 +50,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authenticating, setAuthenticating] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
   const signInWithGoogle = useCallback(async () => {
+    if (!auth) {
+      setAuthError('Connexion Google indisponible sur cet environnement. Utilisez votre email et mot de passe.');
+      return null;
+    }
     setAuthenticating(true);
     setAuthError(null);
     try {
@@ -44,11 +69,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           'Content-Type': 'application/json',
         },
       });
-      if (!resp.ok) {
-        const data = await resp.json().catch(() => ({}));
-        throw new Error(data.error || 'Échec de validation de la session.');
+      const data = await safeReadJson(resp);
+      if (!resp.ok || !data?.user) {
+        throw new Error(
+          data?.error ||
+            'Le serveur API n’est pas joignable depuis cet aperçu statique. Démarrez le serveur Node/Express pour la connexion.'
+        );
       }
-      const data = await resp.json();
       setToken(idToken);
       setUser(data.user);
       return data.user as AuthUser;
@@ -60,24 +87,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const signInDemo = useCallback(async (role: 'admin' | 'teacher') => {
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
     setAuthenticating(true);
     setAuthError(null);
     try {
-      const resp = await fetch('/api/auth/demo-login', {
+      const resp = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role }),
+        body: JSON.stringify({ email, password }),
       });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Impossible d’ouvrir la session de démonstration.');
+      const data = await safeReadJson(resp);
+      if (!resp.ok || !data?.user || !data?.token) {
+        throw new Error(
+          data?.error ||
+            'Service de connexion indisponible dans un aperçu statique sans serveur.'
+        );
       }
       setToken(data.token);
       setUser(data.user);
       return data.user as AuthUser;
     } catch (err: any) {
-      setAuthError(err?.message || 'Erreur de connexion démo.');
+      setAuthError(err?.message || 'Identifiants incorrects.');
+      return null;
+    } finally {
+      setAuthenticating(false);
+    }
+  }, []);
+
+  const registerAccount = useCallback(async (params: RegisterParams) => {
+    setAuthenticating(true);
+    setAuthError(null);
+    try {
+      const resp = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const data = await safeReadJson(resp);
+      if (!resp.ok || !data?.user || !data?.token) {
+        throw new Error(
+          data?.error ||
+            'Création de compte impossible sans le serveur API actif.'
+        );
+      }
+      setToken(data.token);
+      setUser(data.user);
+      return data.user as AuthUser;
+    } catch (err: any) {
+      setAuthError(err?.message || 'Impossible de créer le compte.');
       return null;
     } finally {
       setAuthenticating(false);
@@ -88,10 +145,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(null);
     setUser(null);
     setAuthError(null);
-    try {
-      await signOut(auth);
-    } catch {
-      // Ignore if signed in via demo token
+    if (auth) {
+      try {
+        await signOut(auth);
+      } catch {
+        // Ignore if signed in via email/password session
+      }
     }
   }, []);
 
@@ -113,8 +172,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         authenticating,
         authError,
+        clearAuthError,
         signInWithGoogle,
-        signInDemo,
+        signInWithEmail,
+        registerAccount,
         logout,
         authFetch,
       }}
