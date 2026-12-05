@@ -1,0 +1,6 @@
+{
+  "name": "OEM — Objectif Examens Mali",
+  "description": "Plateforme numérique professionnelle d'évaluation et de gestion des examens scolaires au Mali.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
